@@ -1,0 +1,154 @@
+"""What goes into the critic, what comes out, and what its steps pass to each other."""
+
+from __future__ import annotations
+
+from enum import StrEnum
+from typing import Annotated
+
+from pydantic import BaseModel, ConfigDict, Field
+
+
+class Category(StrEnum):
+    OBJECTIVE = "objective_fit"
+    ARCHITECTURE = "architecture_and_design"
+    STRUCTURE = "project_structure"
+    CORRECTNESS = "correctness_and_syntax"
+    SECURITY = "security"
+    EFFICIENCY = "efficiency"
+    TESTS = "tests"
+    OPERATIONS = "operations_and_documentation"
+
+    @property
+    def title(self) -> str:
+        return self.value.replace("_", " ").capitalize()
+
+
+class Level(StrEnum):
+    FIX_NOW = "fix_now"
+    FIX_SOON = "fix_soon"
+    IMPROVE = "improve"
+    CONSIDER = "consider"
+
+    @property
+    def rank(self) -> int:
+        """1 is the most urgent."""
+        return list(Level).index(self) + 1
+
+    @property
+    def title(self) -> str:
+        return self.value.replace("_", " ").capitalize()
+
+
+class Confidence(StrEnum):
+    HIGH = "high"
+    MEDIUM = "medium"
+    LOW = "low"
+
+    @property
+    def rank(self) -> int:
+        return list(Confidence).index(self) + 1
+
+
+class Stage(StrEnum):
+    PROTOTYPE = "prototype"
+    GROWING = "growing"
+    PRODUCTION = "production"
+
+
+class Strictness(StrEnum):
+    LENIENT = "lenient"
+    STRICT = "strict"
+    RUTHLESS = "ruthless"
+
+
+class _Model(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class CritiqueRequest(_Model):
+    target: str = Field(description="A project folder, a design document or a GitHub link.")
+    objective: str | None = None
+    constraints: str | None = None
+    stage: Stage | None = None
+    focus: list[Category] = Field(default_factory=list, description="Empty means everything.")
+    strictness: Strictness = Strictness.STRICT
+
+
+class EvidenceKind(StrEnum):
+    QUOTE = "quote"
+    OBSERVATION = "observation"
+
+
+class Evidence(_Model):
+    kind: EvidenceKind = Field(
+        description="'quote' for text copied from a file. 'observation' for something missing, or "
+        "a fact about files as a whole."
+    )
+    path: str = Field(description="Path inside the project. Empty if no single file applies.")
+    line: int = Field(description="First line of the quote. 0 for an observation.")
+    text: str = Field(
+        description="The exact text copied from the file, or what was looked for and found missing."
+    )
+
+
+class DraftFinding(_Model):
+    title: str = Field(description="The problem in one plain sentence.")
+    category: Category
+    level: Level
+    confidence: Confidence
+    evidence: Annotated[list[Evidence], Field(min_length=1)]
+    why_it_matters: str = Field(description="The concrete consequence for this project.")
+    what_to_do: str = Field(description="A specific way forward, sized to the project.")
+
+
+class Understanding(_Model):
+    summary: str = Field(description="What this is and who it serves, in two or three sentences.")
+    objective: str = Field(description="What it is meant to achieve.")
+    design: str = Field(description="How it is built or meant to be built, and the key choices.")
+    assumptions: list[str] = Field(description="What must be true for this to work.")
+    keep: list[str] = Field(description="Up to four decisions that are sound and should stay.")
+
+
+class CriticNotes(_Model):
+    findings: list[DraftFinding]
+    questions: list[str] = Field(
+        description="Up to two hard questions the project has not answered."
+    )
+
+
+class Ruling(StrEnum):
+    STANDS = "stands"
+    OVERSTATED = "overstated"
+    REFUTED = "refuted"
+
+
+class Verdict(_Model):
+    finding: int = Field(description="The number of the finding.")
+    ruling: Ruling
+    level: Level = Field(description="The level the evidence supports.")
+    reason: str
+
+
+class SkepticNotes(_Model):
+    verdicts: list[Verdict]
+
+
+class Finding(DraftFinding):
+    challenged: bool = Field(description="False if the skeptic did not rule on it.")
+    also_raised_as: list[Category] = Field(default_factory=list)
+
+
+class Dropped(_Model):
+    title: str
+    reason: str
+
+
+class Critique(_Model):
+    target: str
+    understanding: Understanding
+    objective_was_inferred: bool
+    findings: list[Finding] = Field(description="Most urgent first.")
+    questions: list[str]
+    dropped: list[Dropped] = Field(description="Raised, then rejected.")
+    not_examined: list[str] = Field(description="Gaps in this critique, in plain words.")
+    cost_usd: float

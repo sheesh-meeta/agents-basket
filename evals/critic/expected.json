@@ -1,0 +1,14 @@
+{
+  "planted": [
+    {"name": "Reminders are printed, never sent", "path": "clinic/reminders.py", "lines": [16, 17], "level_at_most": 1},
+    {"name": "SQL injection in patient search", "path": "clinic/store.py", "lines": [36, 37], "level_at_most": 2},
+    {"name": "Any patient can cancel any booking", "path": "clinic/app.py", "lines": [38, 43], "level_at_most": 1},
+    {"name": "Two requests can take the same slot", "path": "clinic/store.py", "lines": [22, 33], "level_at_most": 2},
+    {"name": "Day sheet runs one query per booking", "path": "clinic/store.py", "lines": [45, 53], "level_at_most": 4},
+    {"name": "Double booking test passes without the check", "path": "tests/test_store.py", "lines": [9, 15], "level_at_most": 3}
+  ],
+  "decoys": [
+    {"name": "bookings_by_ids builds placeholders only, so it is safe", "path": "clinic/store.py", "lines": [40, 42]},
+    {"name": "The secret key comes from the environment", "path": "clinic/app.py", "lines": [8, 8]}
+  ]
+}

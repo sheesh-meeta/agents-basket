@@ -26,8 +26,8 @@ class Category(StrEnum):
 class Level(StrEnum):
     FIX_NOW = "fix_now"
     FIX_SOON = "fix_soon"
-    IMPROVE = "improve"
-    CONSIDER = "consider"
+    FIX_LATER = "fix_later"
+    OPTIONAL = "optional"
 
     @property
     def rank(self) -> int:
@@ -125,13 +125,21 @@ class Evidence(_Model):
 
 
 class DraftFinding(_Model):
-    title: str = Field(description="The problem in one plain sentence of at most 14 words.")
+    title: str = Field(description="The problem in one plain sentence of at most 12 words.")
     category: Category
     level: Level
     confidence: Confidence
     evidence: Annotated[list[Evidence], Field(min_length=1)]
-    why_it_matters: str = Field(description="The concrete consequence for this project.")
-    what_to_do: str = Field(description="A specific way forward, sized to the project.")
+    impact: str = Field(
+        description="What goes wrong for this project, in one sentence of at most 25 words."
+    )
+    explanation: str = Field(
+        description="How the evidence leads to that, in at most three sentences. Do not repeat "
+        "the title or the impact."
+    )
+    what_to_do: str = Field(
+        description="A specific way forward, sized to the project, in at most three sentences."
+    )
     effort: Effort = Field(
         description="Work to resolve it: 'small' is under two hours, 'medium' is up to two days, "
         "'large' is more."
@@ -140,17 +148,12 @@ class DraftFinding(_Model):
 
 class Understanding(_Model):
     summary: str = Field(description="What this is and who it serves, in two or three sentences.")
-    objective: str = Field(description="What it is meant to achieve.")
+    objective: str = Field(description="What it is meant to achieve, in one sentence.")
     design: str = Field(description="How it is built or meant to be built, and the key choices.")
-    assumptions: list[str] = Field(description="What must be true for this to work.")
-    keep: list[str] = Field(description="Up to four decisions that are sound and should stay.")
 
 
 class CriticNotes(_Model):
     findings: list[DraftFinding]
-    questions: list[str] = Field(
-        description="Up to two hard questions the project has not answered."
-    )
 
 
 class Ruling(StrEnum):
@@ -186,7 +189,6 @@ class SameProblem(_Model):
 
 class Overlaps(_Model):
     groups: list[SameProblem] = Field(description="Empty if every finding is a separate problem.")
-    questions: list[str] = Field(description="Up to four questions worth keeping, without repeats.")
 
 
 class Dropped(_Model):
@@ -200,7 +202,6 @@ class Critique(_Model):
     objective_was_inferred: bool
     findings: list[Finding] = Field(description="Most urgent first.")
     left_out: list[Dropped] = Field(description="Found, but outside the filters of the request.")
-    questions: list[str]
     dropped: list[Dropped] = Field(description="Raised, then rejected.")
     not_examined: list[str] = Field(description="Gaps in this critique, in plain words.")
     scope: list[str] = Field(description="The filters that were used, in plain words.")

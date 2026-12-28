@@ -34,7 +34,8 @@ CRITICIZE_SHARE = 0.55
 COMBINE_SHARE = 0.05
 """Shares of the budget. Challenging gets the rest, plus whatever the earlier steps left over."""
 
-MAX_QUESTIONS = 4
+MAX_EVIDENCE = 4
+"""How much evidence a finding keeps after others were joined to it."""
 
 
 class Critic:
@@ -42,8 +43,13 @@ class Critic:
     description = "Criticizes a software project or design and ranks what to improve first."
 
     async def run(self, request: CritiqueRequest, context: RunContext) -> Critique:
-        with open_source(request.target, request.paths, request.since) as source:
+        opening = open_source(request.target, request.paths, request.since)
+        # Cloning and copying can be slow, and other work may share this event loop.
+        source = await asyncio.to_thread(opening.__enter__)
+        try:
             return await _Critique(request, context, source).run()
+        finally:
+            opening.__exit__(None, None, None)
 
 
 class _Critique:
@@ -80,8 +86,7 @@ class _Critique:
         challenged = await asyncio.gather(*(self._challenge(batch, limit) for batch in batches))
 
         findings = [finding for batch in challenged for finding in batch]
-        questions = [question for note in notes if note for question in note.questions]
-        findings, questions = await self._combine(self._strict_enough(findings), questions)
+        findings = await self._combine(self._strict_enough(findings))
         findings = self._within_filters(rank(findings))
         return Critique(
             target=self.request.target,
@@ -89,7 +94,6 @@ class _Critique:
             objective_was_inferred=not self.request.objective,
             findings=findings,
             left_out=self.left_out,
-            questions=questions,
             dropped=self.dropped,
             not_examined=self.not_examined,
             scope=self._scope(),
@@ -211,18 +215,16 @@ class _Critique:
             kept.append(finding)
         return kept
 
-    async def _combine(
-        self, findings: list[Finding], questions: list[str]
-    ) -> tuple[list[Finding], list[str]]:
-        if len(findings) < 2 and len(questions) < 2:
-            return findings, questions
+    async def _combine(self, findings: list[Finding]) -> list[Finding]:
+        if len(findings) < 2:
+            return findings
         self._progress("Combining findings about the same problem")
         try:
             overlaps = await self.context.ask(
                 ModelTask(
                     name="combine",
                     instructions=prompts.combine_instructions(),
-                    prompt=prompts.to_combine(findings, questions),
+                    prompt=prompts.to_combine(findings),
                     output_type=Overlaps,
                     workspace=self.source.folder,
                 ),
@@ -230,8 +232,8 @@ class _Critique:
             )
         except TaskFailed as error:
             self.not_examined.append(f"Findings may repeat each other: {error}.")
-            return findings, questions
-        return join(findings, overlaps), overlaps.questions[:MAX_QUESTIONS]
+            return findings
+        return join(findings, overlaps)
 
     def _strict_enough(self, findings: list[Finding]) -> list[Finding]:
         if self.request.strictness is Strictness.RUTHLESS:
@@ -241,7 +243,7 @@ class _Critique:
         for finding in findings:
             if finding.confidence is Confidence.LOW:
                 reason = "Low confidence."
-            elif lenient and finding.level is Level.CONSIDER:
+            elif lenient and finding.level is Level.OPTIONAL:
                 reason = "Below the level that a lenient critique reports."
             else:
                 kept.append(finding)
@@ -290,6 +292,7 @@ def join(findings: list[Finding], overlaps: Overlaps) -> list[Finding]:
             lead.includes.append(other.title)
             if other.category not in (lead.category, *lead.also_raised_as):
                 lead.also_raised_as.append(other.category)
+        del lead.evidence[MAX_EVIDENCE:]
         joined.append(lead)
     alone = [finding for n, finding in enumerate(findings, start=1) if n not in used]
     return joined + alone

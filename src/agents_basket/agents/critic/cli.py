@@ -25,7 +25,7 @@ SHORT_NAMES = ", ".join(name.lower() for name in Category.__members__)
 LEVEL_NAMES = ", ".join(level.replace("_", "-") for level in Level)
 
 
-def _dollars(text: str) -> float:
+def dollars(text: str) -> float:
     amount = float(text)
     if not 0 < amount < float("inf"):
         raise argparse.ArgumentTypeError("must be greater than zero")
@@ -76,7 +76,7 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--strictness", type=Strictness, choices=list(Strictness),
                         default=Strictness.STRICT, metavar="LEVEL",
                         help=", ".join(Strictness) + " (default: strict)")  # fmt: skip
-    parser.add_argument("--budget", type=_dollars, default=DEFAULT_BUDGET_USD, metavar="USD",
+    parser.add_argument("--budget", type=dollars, default=DEFAULT_BUDGET_USD, metavar="USD",
                         help="stop near this many US dollars (default: 1)")  # fmt: skip
     parser.add_argument("--model", default=DEFAULT_MODEL, help=f"default: {DEFAULT_MODEL}")
     parser.add_argument("--out", type=Path, default=Path(REPORT_FOLDER), metavar="FOLDER",

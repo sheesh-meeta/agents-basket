@@ -34,8 +34,7 @@ reporting.\
 UNDERSTAND = """\
 Your job is to understand the project before others criticize it. Read enough to describe it \
 truthfully: the documentation, the build files, the entry points and the main path through the \
-code. If the objective was not given to you, infer it from the evidence. Do not list problems. \
-Under `keep`, name only decisions that are sound for this project, each with its reason.\
+code. If the objective was not given to you, infer it from the evidence. Do not list problems.\
 """
 
 CRITICIZE = """\
@@ -43,17 +42,18 @@ Report real problems only, in these categories:
 {categories}
 
 A finding needs all three of these. If you cannot supply one, leave the finding out.
-- Evidence. Copy the exact text from the file, usually one to five lines, with its path and line. \
-For something that is missing, search for it first, then use an observation that says what you \
-looked for. Never copy a password, token or key. Quote the part of the line before the value.
+- Evidence, in one to three pieces: the fewest that prove it. Copy the exact text from the file, \
+usually one to five lines, with its path and line. For something that is missing, search for it \
+first, then use an observation that says what you looked for. Never copy a password, token or key. \
+Quote the part of the line before the value.
 - A consequence for this project, not a general principle.
 - A specific way forward that fits the size and constraints of the project.
 
 Levels:
 - fix_now: breaks the objective, loses or corrupts data, or exposes users.
 - fix_soon: will cause failures or block growth.
-- improve: costs time or clarity, but is not dangerous.
-- consider: a better option worth weighing.
+- fix_later: costs time or clarity, but is not dangerous.
+- optional: a better way worth weighing. Leaving it as it is would be fine.
 
 Trace how code is used before you call it broken. Look at callers, configuration and tests. Report \
 one finding for one underlying cause, even when it shows up in many places. Do not report what a \
@@ -61,7 +61,7 @@ formatter would fix. If the project map names the only files that findings are w
 include evidence from one of them in every finding. Do not pad: a short list of things that matter \
 is the best result, and an empty list is right when you find nothing.
 
-Also give up to two hard questions the project has not answered and should.\
+Write for a busy reader who knows the project. Use short, plain sentences, and say each thing once.\
 """
 
 CHALLENGE = """\
@@ -85,9 +85,6 @@ job is to say which ones do, so that the author reads each problem once.
 Group findings only when the same change would resolve all of them. Findings that share a file or \
 a topic but need different changes are separate problems. For example, a missing test for a \
 feature and a bug in that feature are separate. When in doubt, keep them apart.
-
-The critics also asked questions. Keep at most four: the ones whose answers would change the \
-project most. Join questions that ask the same thing, and drop any that a finding already answers.
 
 What follows holds all you need, so there is no need to read the project.\
 """
@@ -130,7 +127,7 @@ SPECIALISTS = (
 
 STAGE_NOTE = {
     Stage.PROTOTYPE: "It is a prototype. Judge whether it can prove its idea. Gaps that only "
-    "matter at scale are 'consider' at most, but lost data and exposed users still count.",
+    "matter at scale are 'optional' at most, but lost data and exposed users still count.",
     Stage.GROWING: "It is growing. Weigh what will hurt over the next few months of use.",
     Stage.PRODUCTION: "It is in production. Real users depend on it, so weigh failure, recovery "
     "and safety heavily.",
@@ -154,7 +151,7 @@ def criticize_instructions(
     listed = "\n".join(f"- {category}: {CATEGORY_GUIDE[category]}" for category in categories)
     criticize = CRITICIZE.format(categories=listed)
     parts = [STANCE, criticize, STRICTNESS_NOTE[strictness]]
-    if min_level is not None and min_level is not Level.CONSIDER:
+    if min_level is not None and min_level is not Level.OPTIONAL:
         wanted = ", ".join(level for level in Level if level.rank <= min_level.rank)
         parts.append(
             f"The author only wants findings at these levels: {wanted}. Judge each level honestly "
@@ -197,9 +194,8 @@ def with_findings(facts: str, findings: list[DraftFinding]) -> str:
     return f"{facts}\n\nFindings to test:\n{list_findings(findings)}"
 
 
-def to_combine(findings: Sequence[DraftFinding], questions: list[str]) -> str:
-    asked = json.dumps(questions, indent=2, ensure_ascii=False)
-    return f"Findings:\n{list_findings(findings)}\n\nQuestions:\n{asked}"
+def to_combine(findings: Sequence[DraftFinding]) -> str:
+    return f"Findings:\n{list_findings(findings)}"
 
 
 def list_findings(findings: Sequence[DraftFinding]) -> str:

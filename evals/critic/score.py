@@ -29,7 +29,7 @@ def points_at(finding: Finding, target: dict) -> bool:
 
 
 def is_about(finding: Finding, target: dict) -> bool:
-    text = " ".join([finding.title, *finding.includes, finding.why_it_matters]).lower()
+    text = " ".join([finding.title, *finding.includes, finding.impact, finding.explanation]).lower()
     return points_at(finding, target) and any(word in text for word in target["words"])
 
 

@@ -17,8 +17,11 @@ if (form) {
         finding.textContent.toLowerCase().includes(text)
       );
     }
+    for (const section of document.querySelectorAll(".level")) {
+      section.hidden = !section.querySelector(".finding:not([hidden])");
+    }
     const shown = findings.filter((finding) => !finding.hidden).length;
-    count.textContent = `Showing ${shown} of ${findings.length} findings, most urgent first.`;
+    count.textContent = `Showing ${shown} of ${findings.length} findings`;
   };
   form.addEventListener("input", apply);
   form.addEventListener("submit", (event) => event.preventDefault());

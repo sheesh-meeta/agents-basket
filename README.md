@@ -27,7 +27,7 @@ strongest honest case against it, starting with whether it achieves its objectiv
 
 It prints a short table and writes three files to `critic-report`:
 
-- `critique.html` for reading in a browser, with filters by level, category, effort and text
+- `critique.html` for reading in a browser, with filters by urgency, category, effort and text
 - `critique.md` for reading as text or pasting into an issue
 - `critique.json` for programs
 
@@ -42,6 +42,15 @@ It prints a short table and writes three files to `critic-report`:
 | `--out` | Where to write the reports |
 | `--dry-run` | List what the critic would look at, without using a model |
 
+Each finding has one of four tags:
+
+| Tag | Meaning |
+| --- | --- |
+| Fix now | Breaks the goal, loses data or exposes users |
+| Fix soon | Will cause failures or block growth |
+| Fix later | Costs time or clarity, but is not dangerous |
+| Optional | A better way worth weighing. Fine to leave as it is |
+
 ### Filters
 
 All are optional and can be combined. A filtered report says so at the top, and lists what the
@@ -53,7 +62,7 @@ filters left out.
 | `--skip` | All categories except these |
 | `--path` | Only findings about a file, folder or pattern, such as `src/api` or `'*.sql'`. Can be repeated |
 | `--since` | Only findings about files changed since a git branch, tag or commit, such as `main` |
-| `--min-level` | Leave out anything less urgent than `fix-now`, `fix-soon`, `improve` or `consider` |
+| `--min-level` | Leave out anything less urgent than `fix-now`, `fix-soon`, `fix-later` or `optional` |
 | `--top` | Only this many findings, the most urgent ones |
 
 The categories are `objective`, `architecture`, `structure`, `correctness`, `security`,
@@ -63,6 +72,42 @@ rest of the project for context.
     uv run critic . --focus tests                   # what is not tested, and should be
     uv run critic . --since main --min-level fix-soon   # before you merge a branch
 
+### Use it from another agent
+
+`critic-mcp` offers the critic over the [Model Context Protocol](https://modelcontextprotocol.io),
+which Claude Code, Cursor, Codex and most agent frameworks can use. For Claude Code, run this in
+the project you want criticized, with the path to your copy of this repository:
+
+    claude mcp add --env ANTHROPIC_API_KEY=$ANTHROPIC_API_KEY --transport stdio critic \
+        -- uv run --project /path/to/agents-basket critic-mcp
+
+This saves your key in Claude Code's settings on your computer. Then ask Claude Code something like
+"use the critic on this project, only the tests".
+
+Other clients take the same command, usually as JSON. Name the folder it may read with `--root`:
+
+    {
+      "mcpServers": {
+        "critic": {
+          "command": "uv",
+          "args": ["run", "--project", "/path/to/agents-basket", "critic-mcp",
+                   "--root", "/path/to/project"],
+          "env": {"ANTHROPIC_API_KEY": "..."}
+        }
+      }
+    }
+
+The agent gets three tools. `start_critique` takes the same options and filters as the command,
+`get_critique` waits up to 40 seconds at a time for the result, and `stop_critique` ends a run. You
+decide what the agent cannot change:
+
+| Option | Use |
+| --- | --- |
+| `--root` | The only local folder it may read. The default is the open project |
+| `--model` | The default is `claude-haiku-5-5` |
+| `--budget` | Stop each critique near this many US dollars. The default is 1 |
+| `--total-budget` | Refuse new critiques after spending this much. The default is 3, until a restart |
+
 ### How it works
 
 1. **Map.** Copies the readable files to a temporary folder and lists them. No model is used.
@@ -70,11 +115,11 @@ rest of the project for context.
 3. **Criticize.** Four specialists work in parallel, each on two of the eight categories.
 4. **Challenge.** A skeptic goes back to the source and tries to disprove each finding.
 5. **Combine.** Joins findings that one change would resolve.
-6. **Rank.** Orders what is left from "fix now" to "consider".
+6. **Rank.** Orders what is left from "fix now" to "optional".
 
 Before step 4, code checks that every quote really is in the project and corrects its line number.
-A finding whose quotes are all missing is dropped. Rejected findings are listed at the end of the
-report, and so is anything that could not be examined.
+A finding whose quotes are all missing is dropped. The report names anything that could not be
+examined, and `critique.json` lists the findings that were rejected or left out, with reasons.
 
 ### Safety
 

@@ -10,7 +10,7 @@ from html import escape
 from importlib.resources import files
 
 from .models import Category, Critique, Effort, Evidence, EvidenceKind, Finding, Level
-from .report import place, quick_wins, run_note
+from .report import LEVEL_MEANING, by_level, closing_notes, labels
 
 
 def to_html(critique: Critique) -> str:
@@ -22,45 +22,33 @@ def to_html(critique: Critique) -> str:
         f"default-src 'none'; style-src 'sha256-{_hash(style)}'; "
         f"script-src 'sha256-{_hash(script)}'; base-uri 'none'; form-action 'none'"
     )
-    reading = critique.understanding
     inferred = " (inferred)" if critique.objective_was_inferred else ""
-    quick = quick_wins(critique)
     body = [
         "<header>",
         "<h1>Critique</h1>",
         f'<p class="target">{escape(critique.target)}</p>',
-        f"<p><strong>Objective{inferred}:</strong> {_prose(reading.objective)}</p>",
+        f"<p><strong>Objective{inferred}:</strong> {_prose(critique.understanding.objective)}</p>",
         "</header>",
     ]
-    if critique.scope:
-        body += ['<section class="notice"><strong>This is a partial critique.</strong>']
-        body += [_list(critique.scope), "</section>"]
-    if critique.not_examined:
-        body += ['<section class="notice"><strong>Gaps in this critique</strong>']
-        body += [_list(critique.not_examined), "</section>"]
-    if critique.findings:
-        body += [_filters(critique.findings), '<p id="count" role="status"></p>']
-        body += [
-            _finding(number, finding, number in quick)
-            for number, finding in enumerate(critique.findings, start=1)
-        ]
-    else:
-        body.append("<p>No problems survived checking.</p>")
-    dropped = [f"{item.title} {item.reason}" for item in critique.dropped]
-    left_out = [f"{item.title} {item.reason}" for item in critique.left_out]
-    for heading, items, is_open in (
-        ("Hard questions", critique.questions, True),
-        ("Keep as it is", reading.keep, True),
-        ("What it is", [reading.summary, reading.design], False),
-        ("Assumptions it rests on", reading.assumptions, False),
-        ("Left out by your filters", left_out, False),
-        ("Raised and rejected", dropped, False),
+    for heading, items in (
+        ("This is a partial critique. It used these filters:", critique.scope),
+        ("Gaps in this critique", critique.not_examined),
     ):
         if items:
-            opened = " open" if is_open else ""
-            body.append(f'<details class="extra"{opened}><summary>{heading}</summary>')
-            body += [_list(items), "</details>"]
-    body.append(f"<footer>{escape(run_note(critique))}</footer>")
+            body.append(f'<div class="notice"><strong>{heading}</strong>{_list(items)}</div>')
+    if critique.findings:
+        body += [_filters(critique.findings), '<p id="count" role="status"></p>']
+    else:
+        body.append("<p>No problems survived checking.</p>")
+    for level, findings in by_level(critique):
+        body += [
+            f'<section class="level {level}">',
+            f'<h2><span class="badge">{level.title}</span> {LEVEL_MEANING[level]}</h2>',
+            *(_finding(number, finding) for number, finding in findings),
+            "</section>",
+        ]
+    notes = "<br>".join(escape(line) for line in closing_notes(critique)[0].splitlines())
+    body.append(f"<footer>{notes}</footer>")
     return "\n".join(
         [
             "<!doctype html>",
@@ -108,7 +96,7 @@ def _filters(findings: list[Finding]) -> str:
     return "\n".join(
         [
             '<form id="filters" hidden>',
-            _choices("Level", "level", levels, [f.level for f in findings]),
+            _choices("Urgency", "level", levels, [f.level for f in findings]),
             _select("Category", "category", categories, [f.category for f in findings]),
             _select("Effort", "effort", efforts, [f.effort for f in findings]),
             '<label>Search <input type="search" name="text"></label>',
@@ -121,7 +109,7 @@ def _filters(findings: list[Finding]) -> str:
 def _choices(label: str, name: str, options: list[tuple[str, str]], present: list[str]) -> str:
     boxes = "".join(
         f'<label class="chip {value}"><input type="checkbox" name="{name}" value="{value}" checked>'
-        f" {title} <span>{present.count(value)}</span></label>"
+        f' <span class="badge">{title}</span> {present.count(value)}</label>'
         for value, title in options
         if value in present
     )
@@ -138,26 +126,19 @@ def _select(label: str, name: str, options: list[tuple[str, str]], present: list
     return f'<label>{label} <select name="{name}">{listed}</select></label>'
 
 
-def _finding(number: int, finding: Finding, quick: bool) -> str:
-    raised_as = [finding.category, *finding.also_raised_as]
-    tags = [", ".join(category.title for category in raised_as)]
-    tags += [f"{finding.effort} effort", f"{finding.confidence} confidence"]
-    if quick:
-        tags.append("quick win")
-    if not finding.challenged:
-        tags.append("not challenged")
-    where = place(finding)
+def _finding(number: int, finding: Finding) -> str:
+    raised_as = " ".join([finding.category, *finding.also_raised_as])
     parts = [
-        f'<details class="finding {finding.level}" id="finding-{number}" '
-        f'data-level="{finding.level}" data-category="{" ".join(raised_as)}" '
-        f'data-effort="{finding.effort}">',
+        f'<details class="finding" id="finding-{number}" data-level="{finding.level}" '
+        f'data-category="{raised_as}" data-effort="{finding.effort}">',
         f'<summary><span class="number">{number}</span><span class="main">',
         f'<span class="title">{_prose(finding.title)}</span>',
-        f'<span class="tags"><b>{finding.level.title}</b> · {" · ".join(tags)}</span>',
-        f"<code>{escape(where)}</code>" if where else "",
+        f"<span>{_prose(finding.impact)}</span>",
+        f'<span class="labels"><span class="badge">{finding.level.title}</span> ',
+        f"{' · '.join(labels(finding))}</span>",
         "</span></summary>",
-        f"<h3>Why it matters</h3><p>{_prose(finding.why_it_matters)}</p>",
         f"<h3>What to do</h3><p>{_prose(finding.what_to_do)}</p>",
+        f"<h3>How it happens</h3><p>{_prose(finding.explanation)}</p>",
         "<h3>Evidence</h3>",
         *(_evidence(item) for item in finding.evidence),
     ]

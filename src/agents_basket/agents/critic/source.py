@@ -232,7 +232,12 @@ def _git(command: list[str]) -> subprocess.CompletedProcess[str]:
     environment = {**os.environ, "GIT_TERMINAL_PROMPT": "0"}
     try:
         return subprocess.run(
-            command, capture_output=True, text=True, errors="surrogateescape", env=environment
+            command,
+            stdin=subprocess.DEVNULL,  # Under the MCP server, stdin carries the client's messages.
+            capture_output=True,
+            text=True,
+            errors="surrogateescape",
+            env=environment,
         )
     except FileNotFoundError:
         return subprocess.CompletedProcess(command, 127, "", "git is not installed")

@@ -24,7 +24,6 @@ from agents_basket.core import Budget, Reply, RunContext, TaskFailed
 SAMPLE = Path(__file__).parents[1] / "evals" / "critic" / "sample_project"
 READING = Understanding(
     summary="A booking service.", objective="Fewer missed visits.", design="Flask and SQLite.",
-    assumptions=["One clinic"], keep=["SQLite is enough"],
 )  # fmt: skip
 
 
@@ -36,7 +35,7 @@ def draft(
     return DraftFinding(
         title=title, category=category, level=level, confidence=confidence,
         evidence=[Evidence(**{**proof, **evidence})],
-        why_it_matters="It matters.", what_to_do="Change it.", effort=effort,
+        impact="It matters.", explanation="It adds up.", what_to_do="Change it.", effort=effort,
     )  # fmt: skip
 
 
@@ -55,9 +54,9 @@ class ScriptedRuntime:
         key = task.name.replace(" ", "_")
         empty = {
             Understanding: READING,
-            CriticNotes: CriticNotes(findings=[], questions=[]),
+            CriticNotes: CriticNotes(findings=[]),
             SkepticNotes: SkepticNotes(verdicts=[]),
-            Overlaps: Overlaps(groups=[], questions=[]),
+            Overlaps: Overlaps(groups=[]),
         }
         answer = self.answers.get(key, empty[task.output_type])
         if isinstance(answer, Exception):
@@ -71,8 +70,8 @@ def criticize(runtime, budget=5.0, **request):
     return asyncio.run(Critic().run(request, context))
 
 
-def notes(*findings, questions=()):
-    return CriticNotes(findings=list(findings), questions=list(questions))
+def notes(*findings):
+    return CriticNotes(findings=list(findings))
 
 
 def verdict(number, ruling, level=Level.FIX_SOON):
@@ -93,9 +92,9 @@ def test_findings_are_checked_challenged_and_ranked():
             verdicts=[
                 verdict(1, "stands"),
                 verdict(2, "refuted"),
-                verdict(3, "overstated", Level.IMPROVE),
+                verdict(3, "overstated", Level.FIX_LATER),
                 # The skeptic may not make a finding more or less urgent when it stands.
-                verdict(4, "stands", Level.CONSIDER),
+                verdict(4, "stands", Level.OPTIONAL),
                 verdict(5, "stands"),
             ]
         ),
@@ -105,7 +104,7 @@ def test_findings_are_checked_challenged_and_ranked():
     assert [(f.title, f.level) for f in critique.findings] == [
         ("Urgent", Level.FIX_NOW),
         ("Real", Level.FIX_SOON),
-        ("Exaggerated", Level.IMPROVE),
+        ("Exaggerated", Level.FIX_LATER),
     ]
     assert critique.findings[1].evidence[0].line == 37
     assert {d.title for d in critique.dropped} == {"Invented", "Wrong", "A guess"}
@@ -125,7 +124,7 @@ def test_a_failed_critic_is_reported_as_a_gap():
     assert "Project structure and Correctness and syntax: it ran out." in critique.not_examined
     assert any("not challenged" in gap for gap in critique.not_examined)
     assert critique.cost_usd == pytest.approx(0.7)
-    assert "## Gaps in this critique" in to_markdown(critique)
+    assert "Gaps in this critique:" in to_markdown(critique)
 
 
 def test_no_critique_is_better_than_an_empty_one():
@@ -174,15 +173,12 @@ def test_author_input_and_withheld_names_reach_the_critics(tmp_path):
 def test_findings_about_the_same_problem_are_joined():
     runtime = ScriptedRuntime(
         criticize_code=notes(
-            draft("No validation", Category.CORRECTNESS, Level.IMPROVE),
+            draft("No validation", Category.CORRECTNESS, Level.FIX_LATER),
             draft("Unrelated", Category.STRUCTURE),
         ),
         criticize_risk_and_cost=notes(draft("Input is trusted", line=5, text="CREATE TABLE")),
         # 9 does not exist, a group of one means nothing, and 1 is already in a group.
-        combine=Overlaps(
-            groups=[{"findings": [1, 3, 9]}, {"findings": [2]}, {"findings": [1, 2]}],
-            questions=["Who signs in?"],
-        ),
+        combine=Overlaps(groups=[{"findings": [1, 3, 9]}, {"findings": [2]}, {"findings": [1, 2]}]),
     )
     critique = criticize(runtime)
     assert [f.title for f in critique.findings] == ["Unrelated", "Input is trusted"]
@@ -190,7 +186,6 @@ def test_findings_about_the_same_problem_are_joined():
     assert joined.includes == ["No validation"]
     assert joined.also_raised_as == [Category.CORRECTNESS]
     assert len(joined.evidence) == 2
-    assert critique.questions == ["Who signs in?"]
     assert "- No validation" in to_markdown(critique)
 
 
@@ -202,7 +197,7 @@ def test_joined_findings_do_not_repeat_the_same_lines():
             draft("One line of it", Category.CORRECTNESS, line=5, text="EXISTS bookings"),
             draft("Elsewhere", Category.CORRECTNESS, line=30, text="LIKE '%{name}%'"),
         ),
-        combine=Overlaps(groups=[{"findings": [1, 2, 3]}], questions=[]),
+        combine=Overlaps(groups=[{"findings": [1, 2, 3]}]),
     )
     evidence = criticize(runtime).findings[0].evidence
     assert [item.line for item in evidence] == [5, 37]
@@ -235,14 +230,11 @@ def test_quotes_are_found_whatever_their_spacing(tmp_path, quote, near, line):
 
 
 def test_the_report_keeps_quotes_inside_their_block():
-    runtime = ScriptedRuntime(
-        criticize_upkeep=notes(draft("Docs", Category.OPERATIONS), questions=["Who runs it?"])
-    )
+    runtime = ScriptedRuntime(criticize_upkeep=notes(draft("Docs", Category.OPERATIONS)))
     critique = criticize(runtime)
     critique.findings[0].evidence[0].text = "```\n# Not a heading\n```"
     text = to_markdown(critique)
     assert "````\n```\n# Not a heading\n```\n````" in text
-    assert "- Who runs it?" in text
     assert Critique.model_validate(json.loads(critique.model_dump_json())) == critique
 
 
@@ -269,7 +261,7 @@ def test_filters_choose_categories_and_leave_a_trace():
             draft("Worst", level=Level.FIX_NOW),
             draft("Bad"),
             draft("Also bad", confidence="medium"),
-            draft("Meh", level=Level.IMPROVE),
+            draft("Meh", level=Level.FIX_LATER),
         )
     )
     critique = criticize(
@@ -282,7 +274,7 @@ def test_filters_choose_categories_and_leave_a_trace():
     assert [f.title for f in critique.findings] == ["Worst", "Bad"]
     assert [(d.title, d.reason) for d in critique.left_out] == [
         ("Also bad", "It is not among the 2 most urgent."),
-        ("Meh", "Its level is 'Improve'."),
+        ("Meh", "Its level is 'Fix later'."),
     ]
     assert critique.dropped == []
     assert critique.scope == [
@@ -317,7 +309,6 @@ def hostile_critique():
         criticize_upkeep=notes(
             draft(bad, Category.TESTS, Level.FIX_NOW),
             draft("Big one", Category.TESTS, effort="large"),
-            questions=[bad],
         ),
         combine=TaskFailed("it stopped"),
     )
@@ -328,8 +319,8 @@ def test_the_summary_table_survives_odd_titles():
     text = to_markdown(hostile_critique())
     rows = [line for line in text.splitlines() if line.startswith("| [")]
     assert len(rows) == 2
-    assert '\\| "x" # y | `clinic/store.py:1` | Tests | small |' in rows[0]
-    assert "**Quick wins** (urgent and small): [1](#finding-1)" in text
+    assert '\\| "x" # y | `clinic/store.py:1` | Small |' in rows[0]
+    assert text.index("🔴 Fix now") < text.index("🟠 Fix soon")
     assert '<a id="finding-1"></a>' in text
 
 

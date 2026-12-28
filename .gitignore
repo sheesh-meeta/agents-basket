@@ -4,4 +4,5 @@ __pycache__/
 .ruff_cache/
 dist/
 critic-report/
+report-*/
 .env

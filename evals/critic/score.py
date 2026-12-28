@@ -4,8 +4,9 @@ Run the critic on `evals/critic/sample_project`, then:
 
     uv run python evals/critic/score.py critic-report/critique.json
 
-A finding counts as catching a flaw when its evidence points at the flaw's lines, so read the
-matches as well as the totals.
+A finding counts as catching a flaw when its evidence points at the flaw's lines and its text uses
+one of the flaw's words. A finding that only shares the lines is listed for you to judge. This is a
+rough check, so read the matches as well as the totals.
 """
 
 from __future__ import annotations
@@ -19,12 +20,17 @@ from agents_basket.agents.critic import Critique, Finding
 NEARBY_LINES = 1
 
 
-def points_at(finding: Finding, place: dict) -> bool:
-    first, last = place["lines"]
-    return any(
-        item.path == place["path"] and first - NEARBY_LINES <= item.line <= last + NEARBY_LINES
-        for item in finding.evidence
-    )
+def points_at(finding: Finding, target: dict) -> bool:
+    for item in finding.evidence:
+        first, last = target["places"].get(item.path, (0, 0))
+        if last and first - NEARBY_LINES <= item.line <= last + NEARBY_LINES:
+            return True
+    return False
+
+
+def is_about(finding: Finding, target: dict) -> bool:
+    text = " ".join([finding.title, *finding.includes, finding.why_it_matters]).lower()
+    return points_at(finding, target) and any(word in text for word in target["words"])
 
 
 def score(critique: Critique, expected: dict) -> dict[str, list[str]]:
@@ -34,19 +40,20 @@ def score(critique: Critique, expected: dict) -> dict[str, list[str]]:
     }  # fmt: skip
     explained: list[Finding] = []
     for flaw in expected["planted"]:
-        matches = [finding for finding in findings if points_at(finding, flaw)]
+        matches = [finding for finding in findings if is_about(finding, flaw)]
         explained += matches
         if not matches:
-            result["missed"].append(flaw["name"])
+            near = [finding.title for finding in findings if points_at(finding, flaw)]
+            hint = f" (same lines, other subject: {'; '.join(near)})" if near else ""
+            result["missed"].append(flaw["name"] + hint)
             continue
-        best = min(matches, key=lambda finding: finding.level.rank)
-        found = f"{flaw['name']} <- {best.title}"
-        low = best.level.rank > flaw["level_at_most"]
-        result["ranked too low" if low else "caught"].append(found)
+        low = min(finding.level.rank for finding in matches) > flaw["level_at_most"]
+        titles = "; ".join(finding.title for finding in matches)
+        result["ranked too low" if low else "caught"].append(f"{flaw['name']} <- {titles}")
     for finding in findings:
         if finding in explained:
             continue
-        decoy = next((d for d in expected["decoys"] if points_at(finding, d)), None)
+        decoy = next((d for d in expected["decoys"] if is_about(finding, d)), None)
         if decoy:
             result["false alarms"].append(f"{finding.title} (but: {decoy['name']})")
         else:

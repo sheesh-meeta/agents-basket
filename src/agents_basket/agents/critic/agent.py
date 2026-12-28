@@ -1,9 +1,8 @@
-"""The critic's steps: map, understand, criticize, challenge, rank."""
+"""The critic's steps: map, understand, criticize, challenge, combine, rank."""
 
 from __future__ import annotations
 
 import asyncio
-from difflib import SequenceMatcher
 
 from ...core import ModelTask, RunContext, TaskFailed
 from . import prompts
@@ -18,6 +17,7 @@ from .models import (
     Dropped,
     Finding,
     Level,
+    Overlaps,
     Ruling,
     SkepticNotes,
     Strictness,
@@ -28,10 +28,8 @@ from .source import Source, open_source
 
 UNDERSTAND_SHARE = 0.15
 CRITICIZE_SHARE = 0.55
+COMBINE_SHARE = 0.05
 """Shares of the budget. Challenging gets the rest, plus whatever the earlier steps left over."""
-
-NEARBY_LINES = 3
-SIMILAR_TITLES = 0.6
 
 
 class Critic:
@@ -71,15 +69,17 @@ class _Critique:
         drafts = [self._with_real_evidence(note.findings) if note else [] for note in notes]
         batches = [batch for batch in drafts if batch]
         self.context.progress(f"Challenging {count_findings(sum(map(len, batches)))}.")
-        limit = self.context.budget.remaining_usd / max(1, len(batches))
+        for_challenges = self.context.budget.remaining_usd - self.budget_usd * COMBINE_SHARE
+        limit = for_challenges / max(1, len(batches))
         challenged = await asyncio.gather(*(self._challenge(batch, limit) for batch in batches))
 
         findings = [finding for batch in challenged for finding in batch]
+        findings = await self._combine(self._strict_enough(findings))
         return Critique(
             target=self.request.target,
             understanding=understanding,
             objective_was_inferred=not self.request.objective,
-            findings=rank(merge(self._strict_enough(findings))),
+            findings=rank(findings),
             questions=[question for note in notes if note for question in note.questions],
             dropped=self.dropped,
             not_examined=self.not_examined,
@@ -170,6 +170,26 @@ class _Critique:
             kept.append(finding)
         return kept
 
+    async def _combine(self, findings: list[Finding]) -> list[Finding]:
+        if len(findings) < 2:
+            return findings
+        self.context.progress("Combining findings about the same problem.")
+        try:
+            overlaps = await self.context.ask(
+                ModelTask(
+                    name="combine",
+                    instructions=prompts.combine_instructions(),
+                    prompt=f"Findings:\n{prompts.list_findings(findings)}",
+                    output_type=Overlaps,
+                    workspace=self.source.folder,
+                ),
+                self.context.budget.remaining_usd,
+            )
+        except TaskFailed as error:
+            self.not_examined.append(f"Findings may repeat each other: {error}.")
+            return findings
+        return join(findings, overlaps)
+
     def _strict_enough(self, findings: list[Finding]) -> list[Finding]:
         if self.request.strictness is Strictness.RUTHLESS:
             return findings
@@ -195,25 +215,22 @@ def rank(findings: list[Finding]) -> list[Finding]:
     )
 
 
-def merge(findings: list[Finding]) -> list[Finding]:
-    """Join findings that different critics raised about the same place in similar words."""
-    merged: list[Finding] = []
-    for finding in rank(findings):
-        twin = next((other for other in merged if _same_problem(finding, other)), None)
-        if twin is None:
-            merged.append(finding.model_copy(deep=True))
-        elif finding.category not in (twin.category, *twin.also_raised_as):
-            twin.also_raised_as.append(finding.category)
-    return merged
-
-
-def _same_problem(one: Finding, other: Finding) -> bool:
-    same_place = any(
-        a.path and a.path == b.path and abs(a.line - b.line) <= NEARBY_LINES
-        for a in one.evidence
-        for b in other.evidence
-    )
-    if not same_place:
-        return False
-    likeness = SequenceMatcher(None, one.title.lower(), other.title.lower()).ratio()
-    return likeness >= SIMILAR_TITLES
+def join(findings: list[Finding], overlaps: Overlaps) -> list[Finding]:
+    """Turn each group into its most urgent finding, carrying the evidence of the others."""
+    joined: list[Finding] = []
+    used: set[int] = set()
+    for group in overlaps.groups:
+        numbers = {n for n in group.findings if 1 <= n <= len(findings)} - used
+        if len(numbers) < 2:
+            continue
+        used |= numbers
+        first, *others = rank([findings[n - 1] for n in numbers])
+        lead = first.model_copy(deep=True)
+        for other in others:
+            lead.evidence += [item for item in other.evidence if item not in lead.evidence]
+            lead.includes.append(other.title)
+            if other.category not in (lead.category, *lead.also_raised_as):
+                lead.also_raised_as.append(other.category)
+        joined.append(lead)
+    alone = [finding for n, finding in enumerate(findings, start=1) if n not in used]
+    return joined + alone

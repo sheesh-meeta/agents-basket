@@ -5,14 +5,13 @@ from pathlib import Path
 import pytest
 
 from agents_basket.agents.critic import Category, Critic, CritiqueRequest, Level
-from agents_basket.agents.critic.agent import merge
 from agents_basket.agents.critic.evidence import find_quote
 from agents_basket.agents.critic.models import (
     CriticNotes,
     Critique,
     DraftFinding,
     Evidence,
-    Finding,
+    Overlaps,
     SkepticNotes,
     Understanding,
     Verdict,
@@ -51,6 +50,7 @@ class ScriptedRuntime:
             Understanding: READING,
             CriticNotes: CriticNotes(findings=[], questions=[]),
             SkepticNotes: SkepticNotes(verdicts=[]),
+            Overlaps: Overlaps(groups=[]),
         }
         answer = self.answers.get(key, empty[task.output_type])
         if isinstance(answer, Exception):
@@ -103,8 +103,8 @@ def test_findings_are_checked_challenged_and_ranked():
     assert critique.findings[1].evidence[0].line == 37
     assert {d.title for d in critique.dropped} == {"Invented", "Wrong", "A guess"}
     assert critique.objective_was_inferred
-    # One reading, four critics and one skeptic.
-    assert critique.cost_usd == pytest.approx(0.6)
+    # One reading, four critics, one skeptic and one search for overlaps.
+    assert critique.cost_usd == pytest.approx(0.7)
 
 
 def test_a_failed_critic_is_reported_as_a_gap():
@@ -149,7 +149,9 @@ def test_limits_add_up_to_no_more_than_the_budget():
     criticize(runtime, budget=2.0)
     limits = [limit for _, limit in runtime.tasks]
     assert sum(limits[:5]) <= 2.0
-    assert sum(limits[5:]) == pytest.approx(2.0)
+    challenges, combine = limits[5:7], limits[7]
+    assert sum(challenges) == pytest.approx(2.0 * 0.95)
+    assert combine <= 2.0
 
 
 def test_author_input_and_withheld_names_reach_the_critics(tmp_path):
@@ -162,24 +164,31 @@ def test_author_input_and_withheld_names_reach_the_critics(tmp_path):
         assert ".env" in task.prompt and "TOKEN=abc" not in task.prompt
 
 
-def test_the_same_problem_raised_twice_is_merged():
-    def finding(title, category, line, level=Level.IMPROVE):
-        base = draft(title, category, level, line=line).model_dump()
-        return Finding(**base, challenged=True)
-
-    merged = merge(
-        [
-            finding("Anyone can cancel a booking", Category.CORRECTNESS, 40),
-            finding("Anyone can cancel any booking", Category.SECURITY, 41, Level.FIX_NOW),
-            finding("Anyone can cancel a booking", Category.SECURITY, 90),
-            finding("The page loads slowly", Category.EFFICIENCY, 41),
-        ]
+def test_findings_about_the_same_problem_are_joined():
+    runtime = ScriptedRuntime(
+        criticize_code=notes(
+            draft("No validation", Category.CORRECTNESS, Level.IMPROVE),
+            draft("Unrelated", Category.STRUCTURE),
+        ),
+        criticize_risk_and_cost=notes(draft("Input is trusted", line=5, text="CREATE TABLE")),
+        # 9 does not exist, a group of one means nothing, and 1 is already in a group.
+        combine=Overlaps(groups=[{"findings": [1, 3, 9]}, {"findings": [2]}, {"findings": [1, 2]}]),
     )
-    assert [(f.title, f.also_raised_as) for f in merged] == [
-        ("Anyone can cancel any booking", [Category.CORRECTNESS]),
-        ("Anyone can cancel a booking", []),
-        ("The page loads slowly", []),
-    ]
+    critique = criticize(runtime)
+    assert [f.title for f in critique.findings] == ["Unrelated", "Input is trusted"]
+    joined = critique.findings[1]
+    assert joined.includes == ["No validation"]
+    assert joined.also_raised_as == [Category.CORRECTNESS]
+    assert len(joined.evidence) == 2
+    assert "- No validation" in to_markdown(critique)
+
+
+def test_findings_stay_separate_when_combining_fails():
+    findings = notes(draft("One", Category.TESTS), draft("Two", Category.TESTS))
+    runtime = ScriptedRuntime(criticize_upkeep=findings, combine=TaskFailed("it stopped"))
+    critique = criticize(runtime)
+    assert len(critique.findings) == 2
+    assert critique.not_examined == ["Findings may repeat each other: it stopped."]
 
 
 @pytest.mark.parametrize(

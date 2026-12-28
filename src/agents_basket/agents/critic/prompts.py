@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 from .models import Category, CritiqueRequest, DraftFinding, Stage, Strictness, Understanding
@@ -68,6 +69,16 @@ Rule on every finding:
 Give the reason in one or two sentences, and say what you checked. Do not add new findings.\
 """
 
+COMBINE = """\
+Several critics worked separately, so some of their findings may describe the same problem. Your \
+job is to say which ones do, so that the author reads each problem once.
+
+Group findings only when the same change would resolve all of them. Findings that share a file or \
+a topic but need different changes are separate problems. For example, a missing test for a \
+feature and a bug in that feature are separate. When in doubt, keep them apart. The findings \
+below hold all you need, so there is no need to read the project.\
+"""
+
 CATEGORY_GUIDE = {
     Category.OBJECTIVE: "whether this achieves the objective, solves the right problem, and spends "
     "its effort where it counts. Include parts that serve no goal and goals that nothing serves.",
@@ -86,6 +97,9 @@ CATEGORY_GUIDE = {
     Category.OPERATIONS: "whether someone else could install, run, deploy, monitor and recover "
     "it, and whether the documentation is true. Include risky or unpinned dependencies.",
 }
+
+
+_DRAFT_FIELDS = set(DraftFinding.model_fields)
 
 
 @dataclass(frozen=True)
@@ -131,6 +145,10 @@ def challenge_instructions() -> str:
     return f"{STANCE}\n\n{CHALLENGE}"
 
 
+def combine_instructions() -> str:
+    return f"{STANCE}\n\n{COMBINE}"
+
+
 def brief(request: CritiqueRequest, project: ProjectMap) -> str:
     """The facts every step starts from."""
     parts = []
@@ -154,9 +172,12 @@ def with_understanding(facts: str, understanding: Understanding) -> str:
 
 
 def with_findings(facts: str, findings: list[DraftFinding]) -> str:
+    return f"{facts}\n\nFindings to test:\n{list_findings(findings)}"
+
+
+def list_findings(findings: Sequence[DraftFinding]) -> str:
     numbered = [
-        {"finding": number, **finding.model_dump(mode="json")}
+        {"finding": number, **finding.model_dump(mode="json", include=_DRAFT_FIELDS)}
         for number, finding in enumerate(findings, start=1)
     ]
-    listed = json.dumps(numbered, indent=2, ensure_ascii=False)
-    return f"{facts}\n\nFindings to test:\n{listed}"
+    return json.dumps(numbered, indent=2, ensure_ascii=False)

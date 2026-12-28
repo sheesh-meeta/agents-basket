@@ -1,14 +1,140 @@
 {
   "planted": [
-    {"name": "Reminders are printed, never sent", "path": "clinic/reminders.py", "lines": [16, 17], "level_at_most": 1},
-    {"name": "SQL injection in patient search", "path": "clinic/store.py", "lines": [36, 37], "level_at_most": 2},
-    {"name": "Any patient can cancel any booking", "path": "clinic/app.py", "lines": [38, 43], "level_at_most": 1},
-    {"name": "Two requests can take the same slot", "path": "clinic/store.py", "lines": [22, 33], "level_at_most": 2},
-    {"name": "Day sheet runs one query per booking", "path": "clinic/store.py", "lines": [45, 53], "level_at_most": 4},
-    {"name": "Double booking test passes without the check", "path": "tests/test_store.py", "lines": [9, 15], "level_at_most": 3}
+    {
+      "name": "Reminders are printed, never sent",
+      "places": {
+        "clinic/reminders.py": [
+          16,
+          17
+        ]
+      },
+      "words": [
+        "print",
+        "sent",
+        "sms"
+      ],
+      "level_at_most": 1
+    },
+    {
+      "name": "SQL injection in patient search",
+      "places": {
+        "clinic/store.py": [
+          36,
+          37
+        ]
+      },
+      "words": [
+        "sql",
+        "inject"
+      ],
+      "level_at_most": 2
+    },
+    {
+      "name": "Any patient can cancel any booking",
+      "places": {
+        "clinic/app.py": [
+          38,
+          43
+        ]
+      },
+      "words": [
+        "cancel"
+      ],
+      "level_at_most": 1
+    },
+    {
+      "name": "Two requests can take the same slot",
+      "places": {
+        "clinic/store.py": [
+          22,
+          33
+        ]
+      },
+      "words": [
+        "double",
+        "race",
+        "same slot",
+        "same time",
+        "unique"
+      ],
+      "level_at_most": 2
+    },
+    {
+      "name": "Day sheet runs one query per booking",
+      "places": {
+        "clinic/store.py": [
+          45,
+          53
+        ]
+      },
+      "words": [
+        "n+1",
+        "per booking",
+        "each booking",
+        "every booking",
+        "query for",
+        "extra query",
+        "one query",
+        "per row"
+      ],
+      "level_at_most": 4
+    },
+    {
+      "name": "Double booking test passes without the check",
+      "places": {
+        "tests/test_store.py": [
+          9,
+          15
+        ]
+      },
+      "words": [
+        "pass",
+        "assert"
+      ],
+      "level_at_most": 3
+    },
+    {
+      "name": "The run steps leave out the required secret key",
+      "places": {
+        "clinic/app.py": [
+          8,
+          8
+        ],
+        "README.md": [
+          8,
+          13
+        ]
+      },
+      "words": [
+        "secret"
+      ],
+      "level_at_most": 3
+    }
   ],
   "decoys": [
-    {"name": "bookings_by_ids builds placeholders only, so it is safe", "path": "clinic/store.py", "lines": [40, 42]},
-    {"name": "The secret key comes from the environment", "path": "clinic/app.py", "lines": [8, 8]}
+    {
+      "name": "bookings_by_ids only builds placeholders, so it is safe",
+      "places": {
+        "clinic/store.py": [
+          40,
+          42
+        ]
+      },
+      "words": [
+        "inject"
+      ]
+    },
+    {
+      "name": "The reminder query is built from the clock, so it is safe",
+      "places": {
+        "clinic/reminders.py": [
+          6,
+          13
+        ]
+      },
+      "words": [
+        "inject"
+      ]
+    }
   ]
 }

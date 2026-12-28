@@ -78,6 +78,8 @@ def _finding(number: int, finding: Finding) -> list[str]:
     lines = [f"### {number}. {finding.title}", "", f"*{label}*", ""]
     for item in finding.evidence:
         lines += _evidence(item)
+    if finding.includes:
+        lines += ["Also covers:", "", *_bullets(finding.includes), ""]
     return lines + [
         f"**Why it matters:** {finding.why_it_matters}",
         "",

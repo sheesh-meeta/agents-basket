@@ -136,6 +136,19 @@ class SkepticNotes(_Model):
 class Finding(DraftFinding):
     challenged: bool = Field(description="False if the skeptic did not rule on it.")
     also_raised_as: list[Category] = Field(default_factory=list)
+    includes: list[str] = Field(
+        default_factory=list, description="Titles of findings about the same problem, joined here."
+    )
+
+
+class SameProblem(_Model):
+    """Findings that one change would resolve."""
+
+    findings: list[int] = Field(description="The numbers of two or more findings.")
+
+
+class Overlaps(_Model):
+    groups: list[SameProblem] = Field(description="Empty if every finding is a separate problem.")
 
 
 class Dropped(_Model):

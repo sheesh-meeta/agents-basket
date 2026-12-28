@@ -44,7 +44,8 @@ It writes `critic-report/critique.md` for people and `critic-report/critique.jso
 2. **Understand.** Writes down the objective, the design and the assumptions.
 3. **Criticize.** Four specialists work in parallel, each on two of the eight categories.
 4. **Challenge.** A skeptic goes back to the source and tries to disprove each finding.
-5. **Rank.** Orders what is left from "fix now" to "consider".
+5. **Combine.** Joins findings that one change would resolve.
+6. **Rank.** Orders what is left from "fix now" to "consider".
 
 Before step 4, code checks that every quote really is in the project and corrects its line number.
 A finding whose quotes are all missing is dropped. Rejected findings are listed at the end of the
@@ -62,7 +63,7 @@ A secret written directly in source code is not filtered out, and would be sent.
 
 ### Measure it
 
-`evals/critic/sample_project` is a small project with six planted flaws and two decoys.
+`evals/critic/sample_project` is a small project with seven planted flaws and two decoys.
 
     uv run critic evals/critic/sample_project
     uv run python evals/critic/score.py critic-report/critique.json

@@ -15,15 +15,16 @@ LANDMARKS = {
     "Two requests can take the same slot": "INSERT INTO bookings",
     "Day sheet runs one query per booking": "for row in rows",
     "Double booking test passes without the check": "pass",
-    "bookings_by_ids builds placeholders only, so it is safe": "IN ({marks})",
-    "The secret key comes from the environment": "CLINIC_SECRET_KEY",
+    "bookings_by_ids only builds placeholders, so it is safe": "IN ({marks})",
+    "The run steps leave out the required secret key": "CLINIC_SECRET_KEY",
+    "The reminder query is built from the clock, so it is safe": "strftime",
 }
 
 
 @pytest.mark.parametrize("place", KEY["planted"] + KEY["decoys"], ids=lambda p: p["name"])
 def test_answer_key_points_at_the_flaw(place):
-    lines = (FOLDER / "sample_project" / place["path"]).read_text().splitlines()
-    first, last = place["lines"]
+    path, (first, last) = next(iter(place["places"].items()))
+    lines = (FOLDER / "sample_project" / path).read_text().splitlines()
     assert LANDMARKS[place["name"]] in "\n".join(lines[first - 1 : last])
 
 
@@ -34,10 +35,14 @@ def test_scoring():
     score = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(score)
 
-    injection = draft("Injection", text="WHERE name LIKE '%{name}%'")
+    injection = draft("SQL injection", text="WHERE name LIKE '%{name}%'")
     decoy = draft("Another injection", text="WHERE id IN ({marks})")
-    runtime = ScriptedRuntime(criticize_risk_and_cost=notes(injection, decoy, draft("Other")))
+    unused = draft("Nothing calls this", text="def day_sheet(db, day):")
+    runtime = ScriptedRuntime(
+        criticize_risk_and_cost=raised
+    )
     result = score.score(criticize(runtime), KEY)
     assert {name: len(items) for name, items in result.items()} == {
-        "caught": 1, "ranked too low": 0, "missed": 5, "false alarms": 1, "to judge by hand": 1,
+        "caught": 1, "ranked too low": 0, "missed": 6, "false alarms": 1, "to judge by hand": 2,
     }  # fmt: skip
+    assert any("other subject: Nothing calls this" in item for item in result["missed"])

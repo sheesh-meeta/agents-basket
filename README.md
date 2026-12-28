@@ -34,8 +34,8 @@ It writes `critic-report/critique.md` for people and `critic-report/critique.jso
 | `--stage` | `prototype`, `growing` or `production` |
 | `--focus` | Only some categories, such as `security tests` |
 | `--strictness` | `lenient`, `strict` (default) or `ruthless` |
-| `--budget` | Stop near this many US dollars. The default is 5. It is an estimate, not a hard limit |
-| `--model` | A Claude model. The default is `claude-opus-5-6`, which requires 30-day data retention |
+| `--budget` | Stop near this many US dollars. The default is 1. It is an estimate, not a hard limit |
+| `--model` | A Claude model. The default is `claude-haiku-5-5`, which is the cheapest |
 | `--dry-run` | List what the critic would look at, without using a model |
 
 ### How it works
@@ -67,6 +67,17 @@ A secret written directly in source code is not filtered out, and would be sent.
 
     uv run critic evals/critic/sample_project
     uv run python evals/critic/score.py critic-report/critique.json
+
+The first runs, on 28 December 2026, one per model:
+
+| Model | Cost | Planted flaws caught |
+| --- | --- | --- |
+| `claude-haiku-5-5` | $0.04 | 7 of 7 |
+| `claude-sonnet-5-6` | $0.46 | 6 of 7 |
+
+Sonnet explained consequences in more depth and ran before the combining step existed. Haiku made
+one wrong claim, about database locks. The sample is tiny, so expect larger projects to cost more
+and to be harder. For an important decision, use `--model claude-sonnet-5-6 --budget 3`.
 
 ## Add an agent
 

@@ -149,6 +149,7 @@ class SameProblem(_Model):
 
 class Overlaps(_Model):
     groups: list[SameProblem] = Field(description="Empty if every finding is a separate problem.")
+    questions: list[str] = Field(description="Up to four questions worth keeping, without repeats.")
 
 
 class Dropped(_Model):

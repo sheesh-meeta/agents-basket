@@ -15,6 +15,8 @@ from .models import (
     CritiqueRequest,
     DraftFinding,
     Dropped,
+    Evidence,
+    EvidenceKind,
     Finding,
     Level,
     Overlaps,
@@ -30,6 +32,8 @@ UNDERSTAND_SHARE = 0.15
 CRITICIZE_SHARE = 0.55
 COMBINE_SHARE = 0.05
 """Shares of the budget. Challenging gets the rest, plus whatever the earlier steps left over."""
+
+MAX_QUESTIONS = 4
 
 
 class Critic:
@@ -74,13 +78,14 @@ class _Critique:
         challenged = await asyncio.gather(*(self._challenge(batch, limit) for batch in batches))
 
         findings = [finding for batch in challenged for finding in batch]
-        findings = await self._combine(self._strict_enough(findings))
+        questions = [question for note in notes if note for question in note.questions]
+        findings, questions = await self._combine(self._strict_enough(findings), questions)
         return Critique(
             target=self.request.target,
             understanding=understanding,
             objective_was_inferred=not self.request.objective,
             findings=rank(findings),
-            questions=[question for note in notes if note for question in note.questions],
+            questions=questions,
             dropped=self.dropped,
             not_examined=self.not_examined,
             cost_usd=round(self.context.budget.spent_usd - self.spent_before, 4),
@@ -170,16 +175,18 @@ class _Critique:
             kept.append(finding)
         return kept
 
-    async def _combine(self, findings: list[Finding]) -> list[Finding]:
-        if len(findings) < 2:
-            return findings
+    async def _combine(
+        self, findings: list[Finding], questions: list[str]
+    ) -> tuple[list[Finding], list[str]]:
+        if len(findings) < 2 and len(questions) < 2:
+            return findings, questions
         self.context.progress("Combining findings about the same problem.")
         try:
             overlaps = await self.context.ask(
                 ModelTask(
                     name="combine",
                     instructions=prompts.combine_instructions(),
-                    prompt=f"Findings:\n{prompts.list_findings(findings)}",
+                    prompt=prompts.to_combine(findings, questions),
                     output_type=Overlaps,
                     workspace=self.source.folder,
                 ),
@@ -187,8 +194,8 @@ class _Critique:
             )
         except TaskFailed as error:
             self.not_examined.append(f"Findings may repeat each other: {error}.")
-            return findings
-        return join(findings, overlaps)
+            return findings, questions
+        return join(findings, overlaps), overlaps.questions[:MAX_QUESTIONS]
 
     def _strict_enough(self, findings: list[Finding]) -> list[Finding]:
         if self.request.strictness is Strictness.RUTHLESS:
@@ -227,10 +234,22 @@ def join(findings: list[Finding], overlaps: Overlaps) -> list[Finding]:
         first, *others = rank([findings[n - 1] for n in numbers])
         lead = first.model_copy(deep=True)
         for other in others:
-            lead.evidence += [item for item in other.evidence if item not in lead.evidence]
+            for item in other.evidence:
+                if not any(_same_lines(item, shown) for shown in lead.evidence):
+                    lead.evidence.append(item)
             lead.includes.append(other.title)
             if other.category not in (lead.category, *lead.also_raised_as):
                 lead.also_raised_as.append(other.category)
         joined.append(lead)
     alone = [finding for n, finding in enumerate(findings, start=1) if n not in used]
     return joined + alone
+
+
+def _same_lines(one: Evidence, other: Evidence) -> bool:
+    if one.path != other.path or one.kind is not other.kind:
+        return False
+    if one.kind is EvidenceKind.OBSERVATION:
+        return one.text == other.text
+    one_end = one.line + len(one.text.strip().splitlines())
+    other_end = other.line + len(other.text.strip().splitlines())
+    return one.line < other_end and other.line < one_end

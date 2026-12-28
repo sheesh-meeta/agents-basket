@@ -75,8 +75,12 @@ job is to say which ones do, so that the author reads each problem once.
 
 Group findings only when the same change would resolve all of them. Findings that share a file or \
 a topic but need different changes are separate problems. For example, a missing test for a \
-feature and a bug in that feature are separate. When in doubt, keep them apart. The findings \
-below hold all you need, so there is no need to read the project.\
+feature and a bug in that feature are separate. When in doubt, keep them apart.
+
+The critics also asked questions. Keep at most four: the ones whose answers would change the \
+project most. Join questions that ask the same thing, and drop any that a finding already answers.
+
+What follows holds all you need, so there is no need to read the project.\
 """
 
 CATEGORY_GUIDE = {
@@ -173,6 +177,11 @@ def with_understanding(facts: str, understanding: Understanding) -> str:
 
 def with_findings(facts: str, findings: list[DraftFinding]) -> str:
     return f"{facts}\n\nFindings to test:\n{list_findings(findings)}"
+
+
+def to_combine(findings: Sequence[DraftFinding], questions: list[str]) -> str:
+    asked = json.dumps(questions, indent=2, ensure_ascii=False)
+    return f"Findings:\n{list_findings(findings)}\n\nQuestions:\n{asked}"
 
 
 def list_findings(findings: Sequence[DraftFinding]) -> str:

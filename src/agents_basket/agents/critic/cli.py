@@ -8,11 +8,15 @@ import sys
 from pathlib import Path
 
 from ...core import Budget, RunContext, TaskFailed
-from ...core.claude_runtime import DEFAULT_MODEL, ClaudeRuntime
+from ...core.claude_runtime import ClaudeRuntime
 from .agent import Critic
 from .models import Category, CritiqueRequest, Stage, Strictness
 from .report import count_findings, to_markdown
 from .source import SourceError, open_source
+
+# On the sample project this caught as much as a model that cost about eleven times more.
+DEFAULT_MODEL = "claude-haiku-5-5"
+DEFAULT_BUDGET_USD = 1.0
 
 
 def _dollars(text: str) -> float:
@@ -37,8 +41,8 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--strictness", type=Strictness, choices=list(Strictness),
                         default=Strictness.STRICT, metavar="LEVEL",
                         help=", ".join(Strictness) + " (default: strict)")  # fmt: skip
-    parser.add_argument("--budget", type=_dollars, default=5.0, metavar="USD",
-                        help="stop near this many US dollars (default: 5)")  # fmt: skip
+    parser.add_argument("--budget", type=_dollars, default=DEFAULT_BUDGET_USD, metavar="USD",
+                        help="stop near this many US dollars (default: 1)")  # fmt: skip
     parser.add_argument("--model", default=DEFAULT_MODEL, help=f"default: {DEFAULT_MODEL}")
     parser.add_argument("--out", type=Path, default=Path("critic-report"), metavar="FOLDER",
                         help="where to write critique.md and critique.json")  # fmt: skip

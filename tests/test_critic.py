@@ -50,7 +50,7 @@ class ScriptedRuntime:
             Understanding: READING,
             CriticNotes: CriticNotes(findings=[], questions=[]),
             SkepticNotes: SkepticNotes(verdicts=[]),
-            Overlaps: Overlaps(groups=[]),
+            Overlaps: Overlaps(groups=[], questions=[]),
         }
         answer = self.answers.get(key, empty[task.output_type])
         if isinstance(answer, Exception):
@@ -172,7 +172,10 @@ def test_findings_about_the_same_problem_are_joined():
         ),
         criticize_risk_and_cost=notes(draft("Input is trusted", line=5, text="CREATE TABLE")),
         # 9 does not exist, a group of one means nothing, and 1 is already in a group.
-        combine=Overlaps(groups=[{"findings": [1, 3, 9]}, {"findings": [2]}, {"findings": [1, 2]}]),
+        combine=Overlaps(
+            groups=[{"findings": [1, 3, 9]}, {"findings": [2]}, {"findings": [1, 2]}],
+            questions=["Who signs in?"],
+        ),
     )
     critique = criticize(runtime)
     assert [f.title for f in critique.findings] == ["Unrelated", "Input is trusted"]
@@ -180,7 +183,22 @@ def test_findings_about_the_same_problem_are_joined():
     assert joined.includes == ["No validation"]
     assert joined.also_raised_as == [Category.CORRECTNESS]
     assert len(joined.evidence) == 2
+    assert critique.questions == ["Who signs in?"]
     assert "- No validation" in to_markdown(critique)
+
+
+def test_joined_findings_do_not_repeat_the_same_lines():
+    table = "CREATE TABLE IF NOT EXISTS bookings (\n    id INTEGER PRIMARY KEY,"
+    runtime = ScriptedRuntime(
+        criticize_code=notes(
+            draft("Whole table", Category.CORRECTNESS, Level.FIX_NOW, line=5, text=table),
+            draft("One line of it", Category.CORRECTNESS, line=5, text="EXISTS bookings"),
+            draft("Elsewhere", Category.CORRECTNESS, line=30, text="LIKE '%{name}%'"),
+        ),
+        combine=Overlaps(groups=[{"findings": [1, 2, 3]}], questions=[]),
+    )
+    evidence = criticize(runtime).findings[0].evidence
+    assert [item.line for item in evidence] == [5, 37]
 
 
 def test_findings_stay_separate_when_combining_fails():

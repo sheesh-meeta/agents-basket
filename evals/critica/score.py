@@ -1,8 +1,8 @@
 """Scores a critique of the sample project against the flaws planted in it.
 
-Run the critic on `evals/critic/sample_project`, then:
+Run Critica on `evals/critica/sample_project`, then:
 
-    uv run python evals/critic/score.py critic-report/critique.json
+    uv run python evals/critica/score.py critica-report/critique.json
 
 A finding counts as catching a flaw when its evidence points at the flaw's lines and its text uses
 one of the flaw's words. A finding that only shares the lines is listed for you to judge. This is a
@@ -15,7 +15,7 @@ import json
 import sys
 from pathlib import Path
 
-from agents_basket.agents.critic import Critique, Finding
+from agents_basket.agents.critica import Critique, Finding
 
 NEARBY_LINES = 1
 

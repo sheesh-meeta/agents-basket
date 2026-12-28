@@ -1,4 +1,4 @@
-"""The `critic` command."""
+"""The `critica` command."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ from pydantic import ValidationError
 
 from ...core import Budget, RunContext, TaskFailed
 from ...core.claude_runtime import ClaudeRuntime
-from .agent import Critic
+from .agent import Critica
 from .models import Category, CritiqueRequest, Level, Stage, Strictness
 from .page import to_html
 from .report import count_findings, to_markdown, to_table
@@ -65,7 +65,7 @@ def _positive(text: str) -> int:
 
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="critic",
+        prog="critica",
         description="Criticize a software project or design, and rank what to improve first.",
     )
     parser.add_argument("target", help="a project folder, a design document or a GitHub link")
@@ -132,14 +132,14 @@ def main(arguments: list[str] | None = None) -> int:
             budget=budget,
             progress=lambda message: print(message, file=sys.stderr),
         )
-        critique = asyncio.run(Critic().run(request, context))
+        critique = asyncio.run(Critica().run(request, context))
     except ValidationError as error:
         reasons = "; ".join(item["msg"].removeprefix("Value error, ") for item in error.errors())
-        print(f"critic: {reasons}", file=sys.stderr)
+        print(f"critica: {reasons}", file=sys.stderr)
         return 1
     except (SourceError, TaskFailed, OSError) as error:
         spent = f"\nAbout ${budget.spent_usd:.2f} was spent." if budget.spent_usd else ""
-        print(f"critic: {error}{spent}", file=sys.stderr)
+        print(f"critica: {error}{spent}", file=sys.stderr)
         return 1
 
     reports = {

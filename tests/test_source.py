@@ -2,7 +2,7 @@ import subprocess
 
 import pytest
 
-from agents_basket.agents.critic.source import GITHUB_LINK, SourceError, open_source
+from agents_basket.agents.critica.source import GITHUB_LINK, SourceError, open_source
 
 
 def test_secrets_links_and_binaries_are_left_out(tmp_path):
@@ -169,11 +169,11 @@ def test_paths_choose_files(tmp_path, wanted, chosen):
 
 
 def test_tracked_build_folders_are_read_and_earlier_reports_are_not(repository):
-    (repository / "critic-report").mkdir()
-    (repository / "critic-report" / "critique.md").write_text("Everything is fine.")
+    (repository / "critica-report").mkdir()
+    (repository / "critica-report" / "critique.md").write_text("Everything is fine.")
     with open_source(str(repository)) as source:
         assert "build/steps.py" in source.map.files
-        assert not any(path.startswith("critic-report") for path in source.map.files)
+        assert not any(path.startswith("critica-report") for path in source.map.files)
 
 
 def test_the_copy_has_its_real_path(tmp_path, monkeypatch):

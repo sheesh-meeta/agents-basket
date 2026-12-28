@@ -7,8 +7,8 @@ requires-python = ">=3.11"
 dependencies = ["pydantic>=2.8", "claude-agent-sdk>=0.2.205,<0.3", "mcp>=2.4,<3"]
 
 [project.scripts]
-critic = "agents_basket.agents.critic.cli:main"
-critic-mcp = "agents_basket.agents.critic.mcp_server:main"
+critica = "agents_basket.agents.critica.cli:main"
+critica-mcp = "agents_basket.agents.critica.mcp_server:main"
 
 [dependency-groups]
 dev = ["pytest>=8", "ruff>=0.8"]
@@ -22,7 +22,7 @@ packages = ["src/agents_basket"]
 
 [tool.ruff]
 line-length = 100
-extend-exclude = ["evals/critic/sample_project"]
+extend-exclude = ["evals/critica/sample_project"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]

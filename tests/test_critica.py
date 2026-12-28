@@ -5,9 +5,9 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-from agents_basket.agents.critic import Category, Critic, CritiqueRequest, Level
-from agents_basket.agents.critic.evidence import find_quote
-from agents_basket.agents.critic.models import (
+from agents_basket.agents.critica import Category, Critica, CritiqueRequest, Level
+from agents_basket.agents.critica.evidence import find_quote
+from agents_basket.agents.critica.models import (
     CriticNotes,
     Critique,
     DraftFinding,
@@ -17,11 +17,11 @@ from agents_basket.agents.critic.models import (
     Understanding,
     Verdict,
 )
-from agents_basket.agents.critic.page import to_html
-from agents_basket.agents.critic.report import to_markdown, to_table
+from agents_basket.agents.critica.page import to_html
+from agents_basket.agents.critica.report import to_markdown, to_table
 from agents_basket.core import Budget, Reply, RunContext, TaskFailed
 
-SAMPLE = Path(__file__).parents[1] / "evals" / "critic" / "sample_project"
+SAMPLE = Path(__file__).parents[1] / "evals" / "critica" / "sample_project"
 READING = Understanding(
     summary="A booking service.", objective="Fewer missed visits.", design="Flask and SQLite.",
 )  # fmt: skip
@@ -67,7 +67,7 @@ class ScriptedRuntime:
 def criticize(runtime, budget=5.0, **request):
     context = RunContext(runtime, Budget(budget))
     request = CritiqueRequest(**{"target": str(SAMPLE), **request})
-    return asyncio.run(Critic().run(request, context))
+    return asyncio.run(Critica().run(request, context))
 
 
 def notes(*findings):
@@ -241,10 +241,10 @@ def test_the_report_keeps_quotes_inside_their_block():
 def test_a_parent_agent_can_run_the_critic():
     class Fixer:
         name = "fixer"
-        description = "Plans fixes for what the critic finds."
+        description = "Plans fixes for what Critica finds."
 
         async def run(self, request, context):
-            critique = await Critic().run(request, context.child(limit_usd=2))
+            critique = await Critica().run(request, context.child(limit_usd=2))
             return critique.findings[0].what_to_do
 
     runtime = ScriptedRuntime(criticize_upkeep=notes(draft("Docs", Category.OPERATIONS)))

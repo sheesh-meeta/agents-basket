@@ -3,10 +3,10 @@ import json
 
 import pytest
 from mcp import Client
-from test_critic import SAMPLE, ScriptedRuntime, draft, notes
+from test_critica import SAMPLE, ScriptedRuntime, draft, notes
 
-from agents_basket.agents.critic import Category
-from agents_basket.agents.critic.mcp_server import build_server, main
+from agents_basket.agents.critica import Category
+from agents_basket.agents.critica.mcp_server import build_server, main
 from agents_basket.core import TaskFailed
 
 

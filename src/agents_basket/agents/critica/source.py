@@ -1,6 +1,6 @@
 """Turns a target into a clean, read-only copy to criticize, plus a map of what is in it.
 
-The critic works on a copy so that ignored files, secrets and links that point outside the
+Critica works on a copy so that ignored files, secrets and links that point outside the
 project never come within its reach.
 """
 
@@ -22,7 +22,7 @@ from tempfile import TemporaryDirectory
 MAX_FILE_BYTES = 1_000_000
 MAX_LISTED_FILES = 400
 DOCUMENT_SUFFIXES = {".md", ".markdown", ".txt", ".rst", ".adoc"}
-REPORT_FOLDER = "critic-report"
+REPORT_FOLDER = "critica-report"
 SKIPPED_FOLDERS = {
     ".git", ".hg", ".svn", ".venv", "venv", "node_modules", "__pycache__", REPORT_FOLDER,
 }  # fmt: skip
@@ -118,7 +118,7 @@ def open_source(
     """
     if since is not None and ("://" in target or not Path(target).expanduser().is_dir()):
         raise SourceError("Changes since a commit can only be found in a local folder.")
-    with TemporaryDirectory(prefix="critic-") as temporary:
+    with TemporaryDirectory(prefix="critica-") as temporary:
         # On a Mac the temporary folder is behind a link, and the model reports the real path.
         copy = Path(temporary).resolve() / "project"
         copy.mkdir()

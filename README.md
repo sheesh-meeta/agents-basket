@@ -5,7 +5,7 @@ other as parent and child.
 
 | Agent | What it does |
 | --- | --- |
-| [Critic](src/agents_basket/agents/critic) | Criticizes a software project or design and ranks what to improve first |
+| [Critica](src/agents_basket/agents/critica) | Criticizes a software project or design and ranks what to improve first |
 
 ## Set up
 
@@ -15,17 +15,17 @@ You need Python 3.11 or later, [uv](https://docs.astral.sh/uv/) and an Anthropic
     uv sync
     export ANTHROPIC_API_KEY=...
 
-## Critic
+## Critica
 
-A reviewer asks whether work is acceptable. The critic assumes it can be better and looks for the
-strongest honest case against it, starting with whether it achieves its objective.
+A reviewer asks whether work is acceptable. Critica is a critic: it assumes the work can be better
+and looks for the strongest honest case against it, starting with whether it achieves its objective.
 
-    uv run critic path/to/project
-    uv run critic https://github.com/owner/repo --stage production
-    uv run critic design.md --objective "Cut missed appointments by half" \
+    uv run critica path/to/project
+    uv run critica https://github.com/owner/repo --stage production
+    uv run critica design.md --objective "Cut missed appointments by half" \
         --constraints "Two developers, six weeks"
 
-It prints a short table and writes three files to `critic-report`:
+It prints a short table and writes three files to `critica-report`:
 
 - `critique.html` for reading in a browser, with filters by urgency, category, effort and text
 - `critique.md` for reading as text or pasting into an issue
@@ -33,14 +33,14 @@ It prints a short table and writes three files to `critic-report`:
 
 | Option | Use |
 | --- | --- |
-| `--objective` | What the project is meant to achieve. Without it, the critic infers one and says so |
+| `--objective` | What the project is meant to achieve. Without it, Critica infers one and says so |
 | `--constraints` | Anything that limits what is sensible, such as team size or expected load |
 | `--stage` | `prototype`, `growing` or `production` |
 | `--strictness` | `lenient`, `strict` (default) or `ruthless` |
 | `--budget` | Stop near this many US dollars. The default is 1. It is an estimate, not a hard limit |
 | `--model` | A Claude model. The default is `claude-haiku-5-5`, which is the cheapest |
 | `--out` | Where to write the reports |
-| `--dry-run` | List what the critic would look at, without using a model |
+| `--dry-run` | List what Critica would look at, without using a model |
 
 Each finding has one of four tags:
 
@@ -66,31 +66,31 @@ filters left out.
 | `--top` | Only this many findings, the most urgent ones |
 
 The categories are `objective`, `architecture`, `structure`, `correctness`, `security`,
-`efficiency`, `tests` and `operations`. With `--path` and `--since`, the critic can still read the
+`efficiency`, `tests` and `operations`. With `--path` and `--since`, Critica can still read the
 rest of the project for context.
 
-    uv run critic . --focus tests                   # what is not tested, and should be
-    uv run critic . --since main --min-level fix-soon   # before you merge a branch
+    uv run critica . --focus tests                   # what is not tested, and should be
+    uv run critica . --since main --min-level fix-soon   # before you merge a branch
 
 ### Use it from another agent
 
-`critic-mcp` offers the critic over the [Model Context Protocol](https://modelcontextprotocol.io),
+`critica-mcp` offers Critica over the [Model Context Protocol](https://modelcontextprotocol.io),
 which Claude Code, Cursor, Codex and most agent frameworks can use. For Claude Code, run this in
 the project you want criticized, with the path to your copy of this repository:
 
-    claude mcp add --env ANTHROPIC_API_KEY=$ANTHROPIC_API_KEY --transport stdio critic \
-        -- uv run --project /path/to/agents-basket critic-mcp
+    claude mcp add --env ANTHROPIC_API_KEY=$ANTHROPIC_API_KEY --transport stdio critica \
+        -- uv run --project /path/to/agents-basket critica-mcp
 
 This saves your key in Claude Code's settings on your computer. Then ask Claude Code something like
-"use the critic on this project, only the tests".
+"use critica on this project, only the tests".
 
 Other clients take the same command, usually as JSON. Name the folder it may read with `--root`:
 
     {
       "mcpServers": {
-        "critic": {
+        "critica": {
           "command": "uv",
-          "args": ["run", "--project", "/path/to/agents-basket", "critic-mcp",
+          "args": ["run", "--project", "/path/to/agents-basket", "critica-mcp",
                    "--root", "/path/to/project"],
           "env": {"ANTHROPIC_API_KEY": "..."}
         }
@@ -123,7 +123,7 @@ examined, and `critique.json` lists the findings that were rejected or left out,
 
 ### Safety
 
-- The critic can read, but it cannot change files or run commands.
+- Critica can read, but it cannot change files or run commands.
 - It reads a copy that leaves out files ignored by git, links, and files whose names suggest
   secrets, such as `.env`. The names of the withheld files are shown to it, but not the content.
 - It ignores agent settings inside the project, such as `.claude`.
@@ -133,10 +133,10 @@ A secret written directly in source code is not filtered out, and would be sent.
 
 ### Measure it
 
-`evals/critic/sample_project` is a small project with seven planted flaws and two decoys.
+`evals/critica/sample_project` is a small project with seven planted flaws and two decoys.
 
-    uv run critic evals/critic/sample_project
-    uv run python evals/critic/score.py critic-report/critique.json
+    uv run critica evals/critica/sample_project
+    uv run python evals/critica/score.py critica-report/critique.json
 
 The first runs, on 28 December 2026, one per model:
 
@@ -160,7 +160,7 @@ An agent has a `name`, a `description` and a `run` method that takes a typed req
 
 A parent agent runs a child by calling the same method with part of its own budget:
 
-    critique = await Critic().run(CritiqueRequest(target="."), context.child(limit_usd=2))
+    critique = await Critica().run(CritiqueRequest(target="."), context.child(limit_usd=2))
 
 Agents never import an agent framework. They pass a `ModelTask` to the context, and
 `core/claude_runtime.py` carries it out with the Claude Agent SDK. Moving to another framework, such

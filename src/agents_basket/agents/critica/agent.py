@@ -1,4 +1,4 @@
-"""The critic's steps: map, understand, criticize, challenge, combine, rank."""
+"""Critica's steps: map, understand, criticize, challenge, combine, rank."""
 
 from __future__ import annotations
 
@@ -38,8 +38,8 @@ MAX_EVIDENCE = 4
 """How much evidence a finding keeps after others were joined to it."""
 
 
-class Critic:
-    name = "critic"
+class Critica:
+    name = "critica"
     description = "Criticizes a software project or design and ranks what to improve first."
 
     async def run(self, request: CritiqueRequest, context: RunContext) -> Critique:
@@ -99,7 +99,7 @@ class _Critique:
             scope=self._scope(),
             model=self.context.runtime.model,
             budget_usd=self.budget_usd,
-            critic_version=version("agents-basket"),
+            critica_version=version("agents-basket"),
             cost_usd=round(self._spent(), 4),
         )
 

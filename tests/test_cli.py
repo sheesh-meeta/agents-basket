@@ -2,7 +2,7 @@ import argparse
 
 import pytest
 
-from agents_basket.agents.critic import Category, cli
+from agents_basket.agents.critica import Category, cli
 from agents_basket.core import TaskFailed
 
 
@@ -43,7 +43,7 @@ def test_an_unusable_report_folder_is_noticed_before_paying(tmp_path, capsys, mo
     monkeypatch.setattr(cli, "ClaudeRuntime", lambda **_: pytest.fail("a model was used"))
     out = tmp_path / "a.md" / "report"
     assert cli.main([str(tmp_path / "a.md"), "--out", str(out)]) == 1
-    assert "critic:" in capsys.readouterr().err
+    assert "critica:" in capsys.readouterr().err
 
 
 def test_a_failed_run_says_what_it_cost(tmp_path, capsys, monkeypatch):

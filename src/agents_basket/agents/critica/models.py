@@ -1,4 +1,4 @@
-"""What goes into the critic, what comes out, and what its steps pass to each other."""
+"""What goes into Critica, what comes out, and what its steps pass to each other."""
 
 from __future__ import annotations
 
@@ -207,5 +207,5 @@ class Critique(_Model):
     scope: list[str] = Field(description="The filters that were used, in plain words.")
     model: str
     budget_usd: float
-    critic_version: str
+    critica_version: str
     cost_usd: float

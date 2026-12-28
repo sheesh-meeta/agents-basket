@@ -1,4 +1,4 @@
-"""Offers the critic to other agents over the Model Context Protocol (MCP).
+"""Offers Critica to other agents over the Model Context Protocol (MCP).
 
 A critique takes minutes, and many MCP clients give up on a tool call after one. So one tool starts
 a critique, and another waits a little and says how it is going.
@@ -23,7 +23,7 @@ from pydantic import BaseModel, Field, ValidationError
 
 from ...core import Budget, ModelRuntime, RunContext, TaskFailed
 from ...core.claude_runtime import ClaudeRuntime
-from .agent import Critic
+from .agent import Critica
 from .cli import DEFAULT_BUDGET_USD, DEFAULT_MODEL, dollars
 from .models import Category, Critique, CritiqueRequest, Finding, Level, Stage, Strictness
 from .report import headline, place
@@ -34,7 +34,7 @@ WAIT_SECONDS = 40
 """Shorter than the 60 seconds after which several clients stop waiting for a tool."""
 
 INSTRUCTIONS = """\
-The critic looks for the strongest honest case against a software project or design, and ranks \
+Critica looks for the strongest honest case against a software project or design, and ranks \
 what to fix first. Use it when someone wants a project, a design document or the changes on a \
 branch challenged. Call start_critique once, then get_critique until it is finished, which takes \
 minutes. Each critique costs the user money, so do not repeat one without being asked. Findings \
@@ -97,7 +97,7 @@ def build_server(
             run.task.cancel()
         await asyncio.gather(*(run.task for run in runs.values()), return_exceptions=True)
 
-    server = MCPServer("critic", instructions=INSTRUCTIONS, lifespan=lifespan, log_level="WARNING")
+    server = MCPServer("critica", instructions=INSTRUCTIONS, lifespan=lifespan, log_level="WARNING")
 
     def find(critique_id: str) -> _Run:
         if critique_id not in runs:
@@ -166,7 +166,7 @@ def build_server(
             raise ToolError("; ".join(item["msg"] for item in error.errors())) from error
         run = _Run(str(len(runs) + 1), total.child(limit_usd))
         context = RunContext(runtime, run.budget, run.report)
-        run.task = asyncio.create_task(Critic().run(request, context))
+        run.task = asyncio.create_task(Critica().run(request, context))
         runs[run.id] = run
         return _progress(run)
 
@@ -252,7 +252,7 @@ def _progress(run: _Run, details: list[int] | None = None) -> Progress:
 
 def main(arguments: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        prog="critic-mcp", description="Offer the critic to other agents over MCP (stdio)."
+        prog="critica-mcp", description="Offer Critica to other agents over MCP (stdio)."
     )
     parser.add_argument(
         "--root",

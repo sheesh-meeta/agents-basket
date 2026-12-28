@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-FOLDER = Path(__file__).parents[1] / "evals" / "critic"
+FOLDER = Path(__file__).parents[1] / "evals" / "critica"
 KEY = json.loads((FOLDER / "expected.json").read_text())
 LANDMARKS = {
     "Reminders are printed, never sent": "print(f",
@@ -29,7 +29,7 @@ def test_answer_key_points_at_the_flaw(place):
 
 
 def test_scoring():
-    from test_critic import ScriptedRuntime, criticize, draft, notes
+    from test_critica import ScriptedRuntime, criticize, draft, notes
 
     spec = importlib.util.spec_from_file_location("score", FOLDER / "score.py")
     score = importlib.util.module_from_spec(spec)

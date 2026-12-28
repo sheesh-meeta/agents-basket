@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from importlib.metadata import version
 
 from ...core import ModelTask, RunContext, TaskFailed
 from . import prompts
@@ -41,7 +42,7 @@ class Critic:
     description = "Criticizes a software project or design and ranks what to improve first."
 
     async def run(self, request: CritiqueRequest, context: RunContext) -> Critique:
-        with open_source(request.target) as source:
+        with open_source(request.target, request.paths, request.since) as source:
             return await _Critique(request, context, source).run()
 
 
@@ -54,6 +55,7 @@ class _Critique:
         self.spent_before = context.budget.spent_usd
         self.facts = prompts.brief(request, source.map)
         self.dropped: list[Dropped] = []
+        self.left_out: list[Dropped] = []
         self.not_examined: list[str] = []
 
     async def run(self) -> Critique:
@@ -62,7 +64,7 @@ class _Critique:
         brief = prompts.with_understanding(self.facts, understanding)
 
         specialists = self._specialists()
-        self.context.progress("Criticizing: " + ", ".join(name for name, _ in specialists) + ".")
+        self._progress("Criticizing: " + ", ".join(name for name, _ in specialists))
         limit = self.budget_usd * CRITICIZE_SHARE / len(specialists)
         notes = await asyncio.gather(
             *(self._criticize(name, wanted, brief, limit) for name, wanted in specialists)
@@ -72,7 +74,7 @@ class _Critique:
 
         drafts = [self._with_real_evidence(note.findings) if note else [] for note in notes]
         batches = [batch for batch in drafts if batch]
-        self.context.progress(f"Challenging {count_findings(sum(map(len, batches)))}.")
+        self._progress(f"Challenging {count_findings(sum(map(len, batches)))}")
         for_challenges = self.context.budget.remaining_usd - self.budget_usd * COMBINE_SHARE
         limit = for_challenges / max(1, len(batches))
         challenged = await asyncio.gather(*(self._challenge(batch, limit) for batch in batches))
@@ -80,16 +82,44 @@ class _Critique:
         findings = [finding for batch in challenged for finding in batch]
         questions = [question for note in notes if note for question in note.questions]
         findings, questions = await self._combine(self._strict_enough(findings), questions)
+        findings = self._within_filters(rank(findings))
         return Critique(
             target=self.request.target,
             understanding=understanding,
             objective_was_inferred=not self.request.objective,
-            findings=rank(findings),
+            findings=findings,
+            left_out=self.left_out,
             questions=questions,
             dropped=self.dropped,
             not_examined=self.not_examined,
-            cost_usd=round(self.context.budget.spent_usd - self.spent_before, 4),
+            scope=self._scope(),
+            model=self.context.runtime.model,
+            budget_usd=self.budget_usd,
+            critic_version=version("agents-basket"),
+            cost_usd=round(self._spent(), 4),
         )
+
+    def _spent(self) -> float:
+        return self.context.budget.spent_usd - self.spent_before
+
+    def _progress(self, message: str) -> None:
+        self.context.progress(f"{message} (${self._spent():.2f} spent so far).")
+
+    def _scope(self) -> list[str]:
+        """The filters in use, so that a partial critique never looks like a full one."""
+        request = self.request
+        scope = []
+        if request.focus or request.skip:
+            scope.append("Categories: " + ", ".join(c.title for c in request.categories))
+        if request.since:
+            scope.append(f"Only files changed since {request.since}")
+        if request.paths:
+            scope.append("Only files matching " + ", ".join(request.paths))
+        if request.min_level:
+            scope.append(f"Only level '{request.min_level.title}' or more urgent")
+        if request.top:
+            scope.append(f"Only the {request.top} most urgent")
+        return scope
 
     async def _understand(self) -> Understanding:
         self.context.progress("Reading the project.")
@@ -106,7 +136,7 @@ class _Critique:
 
     def _specialists(self) -> list[tuple[str, list[Category]]]:
         """Each critic's name and the categories it should cover in this run."""
-        focus = self.request.focus or list(Category)
+        focus = self.request.categories
         chosen = [
             (specialist.name, [category for category in specialist.categories if category in focus])
             for specialist in prompts.SPECIALISTS
@@ -120,7 +150,9 @@ class _Critique:
             notes = await self.context.ask(
                 ModelTask(
                     name=f"criticize {name}",
-                    instructions=prompts.criticize_instructions(wanted, self.request.strictness),
+                    instructions=prompts.criticize_instructions(
+                        wanted, self.request.strictness, self.request.min_level
+                    ),
                     prompt=brief,
                     output_type=CriticNotes,
                     workspace=self.source.folder,
@@ -136,11 +168,15 @@ class _Critique:
 
     def _with_real_evidence(self, findings: list[DraftFinding]) -> list[DraftFinding]:
         kept = []
+        chosen = self.source.map.chosen
         for finding in findings:
             checked = check_evidence(finding, self.source)
             if checked is None:
                 reason = "The quoted evidence is not in the project."
                 self.dropped.append(Dropped(title=finding.title, reason=reason))
+            elif chosen is not None and not any(item.path in chosen for item in checked.evidence):
+                reason = "It is not about the chosen files."
+                self.left_out.append(Dropped(title=finding.title, reason=reason))
             else:
                 kept.append(checked)
         return kept
@@ -180,7 +216,7 @@ class _Critique:
     ) -> tuple[list[Finding], list[str]]:
         if len(findings) < 2 and len(questions) < 2:
             return findings, questions
-        self.context.progress("Combining findings about the same problem.")
+        self._progress("Combining findings about the same problem")
         try:
             overlaps = await self.context.ask(
                 ModelTask(
@@ -211,6 +247,20 @@ class _Critique:
                 kept.append(finding)
                 continue
             self.dropped.append(Dropped(title=finding.title, reason=reason))
+        return kept
+
+    def _within_filters(self, ranked: list[Finding]) -> list[Finding]:
+        lowest, top = self.request.min_level, self.request.top
+        kept = []
+        for finding in ranked:
+            if lowest is not None and finding.level.rank > lowest.rank:
+                reason = f"Its level is '{finding.level.title}'."
+            elif top is not None and len(kept) == top:
+                reason = f"It is not among the {top} most urgent."
+            else:
+                kept.append(finding)
+                continue
+            self.left_out.append(Dropped(title=finding.title, reason=reason))
         return kept
 
 

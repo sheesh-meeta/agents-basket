@@ -6,7 +6,15 @@ import json
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from .models import Category, CritiqueRequest, DraftFinding, Stage, Strictness, Understanding
+from .models import (
+    Category,
+    CritiqueRequest,
+    DraftFinding,
+    Level,
+    Stage,
+    Strictness,
+    Understanding,
+)
 from .source import ProjectMap
 
 STANCE = """\
@@ -49,8 +57,9 @@ Levels:
 
 Trace how code is used before you call it broken. Look at callers, configuration and tests. Report \
 one finding for one underlying cause, even when it shows up in many places. Do not report what a \
-formatter would fix. Do not pad: a short list of things that matter is the best result, and an \
-empty list is right when you find nothing.
+formatter would fix. If the project map names the only files that findings are wanted about, \
+include evidence from one of them in every finding. Do not pad: a short list of things that matter \
+is the best result, and an empty list is right when you find nothing.
 
 Also give up to two hard questions the project has not answered and should.\
 """
@@ -139,10 +148,19 @@ def understand_instructions() -> str:
     return f"{STANCE}\n\n{UNDERSTAND}"
 
 
-def criticize_instructions(categories: list[Category], strictness: Strictness) -> str:
+def criticize_instructions(
+    categories: list[Category], strictness: Strictness, min_level: Level | None = None
+) -> str:
     listed = "\n".join(f"- {category}: {CATEGORY_GUIDE[category]}" for category in categories)
     criticize = CRITICIZE.format(categories=listed)
-    return f"{STANCE}\n\n{criticize}\n\n{STRICTNESS_NOTE[strictness]}"
+    parts = [STANCE, criticize, STRICTNESS_NOTE[strictness]]
+    if min_level is not None and min_level is not Level.CONSIDER:
+        wanted = ", ".join(level for level in Level if level.rank <= min_level.rank)
+        parts.append(
+            f"The author only wants findings at these levels: {wanted}. Judge each level honestly "
+            "and leave out the rest. Do not raise a level to get a finding in."
+        )
+    return "\n\n".join(parts)
 
 
 def challenge_instructions() -> str:

@@ -5,7 +5,7 @@ from __future__ import annotations
 from enum import StrEnum
 from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class Category(StrEnum):
@@ -39,6 +39,12 @@ class Level(StrEnum):
         return self.value.replace("_", " ").capitalize()
 
 
+class Effort(StrEnum):
+    SMALL = "small"
+    MEDIUM = "medium"
+    LARGE = "large"
+
+
 class Confidence(StrEnum):
     HIGH = "high"
     MEDIUM = "medium"
@@ -70,8 +76,35 @@ class CritiqueRequest(_Model):
     objective: str | None = None
     constraints: str | None = None
     stage: Stage | None = None
-    focus: list[Category] = Field(default_factory=list, description="Empty means everything.")
     strictness: Strictness = Strictness.STRICT
+
+    # Filters. All are optional, and they combine.
+    focus: list[Category] = Field(default_factory=list, description="Empty means everything.")
+    skip: list[Category] = Field(default_factory=list, description="Categories to leave out.")
+    paths: list[str] = Field(
+        default_factory=list,
+        description="Report only on these files, folders or patterns such as '*.sql'. The rest of "
+        "the project can still be read for context.",
+    )
+    since: str | None = Field(
+        default=None,
+        description="Report only on files changed since this git branch, tag or commit. Needs a "
+        "local folder.",
+    )
+    min_level: Level | None = Field(default=None, description="Leave out less urgent findings.")
+    top: Annotated[int, Field(ge=1)] | None = Field(
+        default=None, description="Report only this many findings, the most urgent ones."
+    )
+
+    @property
+    def categories(self) -> list[Category]:
+        return [c for c in self.focus or list(Category) if c not in self.skip]
+
+    @model_validator(mode="after")
+    def _something_is_left(self) -> CritiqueRequest:
+        if not self.categories:
+            raise ValueError("the focus and skip filters leave no category to look at")
+        return self
 
 
 class EvidenceKind(StrEnum):
@@ -92,13 +125,17 @@ class Evidence(_Model):
 
 
 class DraftFinding(_Model):
-    title: str = Field(description="The problem in one plain sentence.")
+    title: str = Field(description="The problem in one plain sentence of at most 14 words.")
     category: Category
     level: Level
     confidence: Confidence
     evidence: Annotated[list[Evidence], Field(min_length=1)]
     why_it_matters: str = Field(description="The concrete consequence for this project.")
     what_to_do: str = Field(description="A specific way forward, sized to the project.")
+    effort: Effort = Field(
+        description="Work to resolve it: 'small' is under two hours, 'medium' is up to two days, "
+        "'large' is more."
+    )
 
 
 class Understanding(_Model):
@@ -162,7 +199,12 @@ class Critique(_Model):
     understanding: Understanding
     objective_was_inferred: bool
     findings: list[Finding] = Field(description="Most urgent first.")
+    left_out: list[Dropped] = Field(description="Found, but outside the filters of the request.")
     questions: list[str]
     dropped: list[Dropped] = Field(description="Raised, then rejected.")
     not_examined: list[str] = Field(description="Gaps in this critique, in plain words.")
+    scope: list[str] = Field(description="The filters that were used, in plain words.")
+    model: str
+    budget_usd: float
+    critic_version: str
     cost_usd: float

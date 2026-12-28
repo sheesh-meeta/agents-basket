@@ -8,7 +8,6 @@ from pydantic import ValidationError
 
 from .runtime import ModelTask, Reply, T, TaskFailed
 
-DEFAULT_MODEL = "claude-opus-5-6"
 READ_ONLY_TOOLS = ["Read", "Glob", "Grep"]
 QUIET = {
     # Otherwise each task also pays for a model call that gives its session a title.
@@ -19,7 +18,7 @@ QUIET = {
 class ClaudeRuntime:
     def __init__(
         self,
-        model: str = DEFAULT_MODEL,
+        model: str,
         effort: EffortLevel = "medium",
         max_turns: int = 80,
         env: dict[str, str] | None = None,

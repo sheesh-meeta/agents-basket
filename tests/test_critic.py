@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 
 import pytest
+from pydantic import ValidationError
 
 from agents_basket.agents.critic import Category, Critic, CritiqueRequest, Level
 from agents_basket.agents.critic.evidence import find_quote
@@ -16,7 +17,8 @@ from agents_basket.agents.critic.models import (
     Understanding,
     Verdict,
 )
-from agents_basket.agents.critic.report import to_markdown
+from agents_basket.agents.critic.page import to_html
+from agents_basket.agents.critic.report import to_markdown, to_table
 from agents_basket.core import Budget, Reply, RunContext, TaskFailed
 
 SAMPLE = Path(__file__).parents[1] / "evals" / "critic" / "sample_project"
@@ -26,17 +28,22 @@ READING = Understanding(
 )  # fmt: skip
 
 
-def draft(title, category=Category.SECURITY, level=Level.FIX_SOON, confidence="high", **evidence):
+def draft(
+    title, category=Category.SECURITY, level=Level.FIX_SOON, confidence="high", effort="small",
+    **evidence,
+):  # fmt: skip
     proof = {"kind": "quote", "path": "clinic/store.py", "line": 1, "text": "import sqlite3"}
     return DraftFinding(
         title=title, category=category, level=level, confidence=confidence,
         evidence=[Evidence(**{**proof, **evidence})],
-        why_it_matters="It matters.", what_to_do="Change it.",
+        why_it_matters="It matters.", what_to_do="Change it.", effort=effort,
     )  # fmt: skip
 
 
 class ScriptedRuntime:
     """Gives prepared answers, by task name. An exception in place of an answer is raised."""
+
+    model = "scripted"
 
     def __init__(self, cost=0.1, **answers):
         self.cost = cost
@@ -254,3 +261,96 @@ def test_a_parent_agent_can_run_the_critic():
     assert plan == "Change it."
     assert context.budget.spent_usd == pytest.approx(0.6)
     assert max(limit for _, limit in runtime.tasks) <= 2
+
+
+def test_filters_choose_categories_and_leave_a_trace():
+    runtime = ScriptedRuntime(
+        criticize_risk_and_cost=notes(
+            draft("Worst", level=Level.FIX_NOW),
+            draft("Bad"),
+            draft("Also bad", confidence="medium"),
+            draft("Meh", level=Level.IMPROVE),
+        )
+    )
+    critique = criticize(
+        runtime, focus=["security", "tests"], skip=["tests"], min_level="fix_soon", top=2
+    )
+    names = [task.name for task, _ in runtime.tasks]
+    assert [n for n in names if n.startswith("criticize")] == ["criticize risk and cost"]
+    criticizing = runtime.tasks[names.index("criticize risk and cost")][0]
+    assert "these levels: fix_now, fix_soon." in criticizing.instructions
+    assert [f.title for f in critique.findings] == ["Worst", "Bad"]
+    assert [(d.title, d.reason) for d in critique.left_out] == [
+        ("Also bad", "It is not among the 2 most urgent."),
+        ("Meh", "Its level is 'Improve'."),
+    ]
+    assert critique.dropped == []
+    assert critique.scope == [
+        "Categories: Security", "Only level 'Fix soon' or more urgent", "Only the 2 most urgent",
+    ]  # fmt: skip
+    assert "This is a partial critique" in to_markdown(critique)
+    assert "This is a partial critique" in to_html(critique)
+
+
+def test_filters_that_leave_nothing_are_refused():
+    with pytest.raises(ValidationError, match="leave no category"):
+        CritiqueRequest(target=".", focus=["tests"], skip=["tests"])
+
+
+def test_only_findings_about_the_chosen_paths_are_kept():
+    runtime = ScriptedRuntime(
+        criticize_upkeep=notes(
+            draft("In the store", Category.TESTS),
+            draft("In the readme", Category.TESTS, path="README.md", kind="observation", text="x"),
+        )
+    )
+    critique = criticize(runtime, paths=["clinic"])
+    assert [f.title for f in critique.findings] == ["In the store"]
+    assert [d.title for d in critique.left_out] == ["In the readme"]
+    # The rest of the project is still there to read.
+    assert "README.md" in runtime.tasks[0][0].prompt
+
+
+def hostile_critique():
+    bad = '<script>alert(1)</script> | "x"\n# y'
+    runtime = ScriptedRuntime(
+        criticize_upkeep=notes(
+            draft(bad, Category.TESTS, Level.FIX_NOW),
+            draft("Big one", Category.TESTS, effort="large"),
+            questions=[bad],
+        ),
+        combine=TaskFailed("it stopped"),
+    )
+    return criticize(runtime, objective=bad)
+
+
+def test_the_summary_table_survives_odd_titles():
+    text = to_markdown(hostile_critique())
+    rows = [line for line in text.splitlines() if line.startswith("| [")]
+    assert len(rows) == 2
+    assert '\\| "x" # y | `clinic/store.py:1` | Tests | small |' in rows[0]
+    assert "**Quick wins** (urgent and small): [1](#finding-1)" in text
+    assert '<a id="finding-1"></a>' in text
+
+
+def test_the_page_escapes_what_the_project_says():
+    page = to_html(hostile_critique())
+    assert "alert(1)" in page
+    assert "<script>alert" not in page
+    assert page.count("<script>") == 1
+    assert 'data-category="tests"' in page
+
+
+def test_the_terminal_table_fits_the_window():
+    critique = hostile_critique()
+    critique.findings[1].title = "word " * 60
+    lines = to_table(critique, 80).splitlines()
+    assert len(lines) == 3
+    assert max(map(len, lines)) <= 80
+    assert lines[2].endswith("...")
+
+
+def test_the_run_is_recorded():
+    critique = criticize(ScriptedRuntime(), budget=3.0)
+    assert (critique.model, critique.budget_usd) == ("scripted", 3.0)
+    assert "with scripted. Cost: about $0.50 of a $3.00 limit." in to_markdown(critique)

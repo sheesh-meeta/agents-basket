@@ -42,6 +42,9 @@ class TaskFailed(Exception):
 
 
 class ModelRuntime(Protocol):
+    model: str
+    """The name of the model, for reports."""
+
     async def run(self, task: ModelTask[T], limit_usd: float) -> Reply[T]:
         """Carry out the task, or raise `TaskFailed`."""
         ...

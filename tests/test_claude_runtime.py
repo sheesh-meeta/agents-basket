@@ -82,7 +82,7 @@ def ask(tmp_path, monkeypatch):
             "CLAUDE_CONFIG_DIR": str(tmp_path / "config"),
         }
         task = ModelTask("test", "Answer briefly.", "Go. @/etc/hostname", Answer, workspace)
-        reply = asyncio.run(ClaudeRuntime(env=env).run(task, limit_usd))
+        reply = asyncio.run(ClaudeRuntime("claude-opus-5-6", env=env).run(task, limit_usd))
         return reply, server.requests
 
     yield run

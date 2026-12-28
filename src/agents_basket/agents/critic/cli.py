@@ -4,19 +4,25 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import shutil
 import sys
 from pathlib import Path
+
+from pydantic import ValidationError
 
 from ...core import Budget, RunContext, TaskFailed
 from ...core.claude_runtime import ClaudeRuntime
 from .agent import Critic
-from .models import Category, CritiqueRequest, Stage, Strictness
-from .report import count_findings, to_markdown
-from .source import SourceError, open_source
+from .models import Category, CritiqueRequest, Level, Stage, Strictness
+from .page import to_html
+from .report import count_findings, to_markdown, to_table
+from .source import REPORT_FOLDER, SourceError, open_source
 
 # On the sample project this caught as much as a model that cost about eleven times more.
 DEFAULT_MODEL = "claude-haiku-5-5"
 DEFAULT_BUDGET_USD = 1.0
+SHORT_NAMES = ", ".join(name.lower() for name in Category.__members__)
+LEVEL_NAMES = ", ".join(level.replace("_", "-") for level in Level)
 
 
 def _dollars(text: str) -> float:
@@ -24,6 +30,37 @@ def _dollars(text: str) -> float:
     if not 0 < amount < float("inf"):
         raise argparse.ArgumentTypeError("must be greater than zero")
     return amount
+
+
+def _categories(text: str) -> list[Category]:
+    """Categories separated by commas, each by the start of its name or of a word in it."""
+    found = []
+    for word in text.split(","):
+        name = word.strip().lower().replace("-", "_").replace(" ", "_")
+        matches = [
+            category
+            for category in Category
+            if name
+            and (category.startswith(name) or any(w.startswith(name) for w in category.split("_")))
+        ]
+        if len(matches) != 1:
+            raise argparse.ArgumentTypeError(f"'{word.strip()}' is not one of: {SHORT_NAMES}")
+        found += matches
+    return found
+
+
+def _level(text: str) -> Level:
+    try:
+        return Level(text.lower().replace("-", "_"))
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"must be one of: {LEVEL_NAMES}") from None
+
+
+def _positive(text: str) -> int:
+    number = int(text)
+    if number < 1:
+        raise argparse.ArgumentTypeError("must be 1 or more")
+    return number
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -36,52 +73,87 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--constraints", help="for example team size, deadline or expected load")
     parser.add_argument("--stage", type=Stage, choices=list(Stage), metavar="STAGE",
                         help=", ".join(Stage))  # fmt: skip
-    parser.add_argument("--focus", type=Category, choices=list(Category), nargs="+", default=[],
-                        metavar="CATEGORY", help="only these: " + ", ".join(Category))  # fmt: skip
     parser.add_argument("--strictness", type=Strictness, choices=list(Strictness),
                         default=Strictness.STRICT, metavar="LEVEL",
                         help=", ".join(Strictness) + " (default: strict)")  # fmt: skip
     parser.add_argument("--budget", type=_dollars, default=DEFAULT_BUDGET_USD, metavar="USD",
                         help="stop near this many US dollars (default: 1)")  # fmt: skip
     parser.add_argument("--model", default=DEFAULT_MODEL, help=f"default: {DEFAULT_MODEL}")
-    parser.add_argument("--out", type=Path, default=Path("critic-report"), metavar="FOLDER",
-                        help="where to write critique.md and critique.json")  # fmt: skip
+    parser.add_argument("--out", type=Path, default=Path(REPORT_FOLDER), metavar="FOLDER",
+                        help=f"where to write the reports (default: {REPORT_FOLDER})")  # fmt: skip
     parser.add_argument("--dry-run", action="store_true",
                         help="list what would be read, without using a model")  # fmt: skip
+
+    filters = parser.add_argument_group("filters", "Optional. They can be combined.")
+    filters.add_argument("--focus", type=_categories, action="extend", default=[],
+                         metavar="CATEGORIES",
+                         help=f"only these, separated by commas: {SHORT_NAMES}")  # fmt: skip
+    filters.add_argument("--skip", type=_categories, action="extend", default=[],
+                         metavar="CATEGORIES", help="all categories except these")  # fmt: skip
+    filters.add_argument("--path", action="append", default=[], dest="paths", metavar="PATH",
+                         help="only findings about this file, folder or pattern such as '*.sql'. "
+                         "Can be repeated")  # fmt: skip
+    filters.add_argument("--since", metavar="REF",
+                         help="only findings about files changed since this git branch, tag or "
+                         "commit. Needs a local folder")  # fmt: skip
+    filters.add_argument("--min-level", type=_level, metavar="LEVEL",
+                         help=f"leave out less urgent findings: {LEVEL_NAMES}")  # fmt: skip
+    filters.add_argument("--top", type=_positive, metavar="N",
+                         help="only the N most urgent findings")  # fmt: skip
     return parser
 
 
 def main(arguments: list[str] | None = None) -> int:
     options = _parser().parse_args(arguments)
+    budget = Budget(options.budget)
     try:
-        if options.dry_run:
-            with open_source(options.target) as source:
-                print(source.map.describe())
-            return 0
         request = CritiqueRequest(
             target=options.target,
             objective=options.objective,
             constraints=options.constraints,
             stage=options.stage,
-            focus=options.focus,
             strictness=options.strictness,
+            focus=options.focus,
+            skip=options.skip,
+            paths=options.paths,
+            since=options.since,
+            min_level=options.min_level,
+            top=options.top,
         )
+        if options.dry_run:
+            with open_source(request.target, request.paths, request.since) as source:
+                print(source.map.describe())
+            return 0
+        # Find out now, not after paying for the run, if the reports cannot be written.
+        options.out.mkdir(parents=True, exist_ok=True)
+        print(f"Using {options.model}. Stops near ${options.budget:.2f}.", file=sys.stderr)
         context = RunContext(
             runtime=ClaudeRuntime(model=options.model),
-            budget=Budget(options.budget),
+            budget=budget,
             progress=lambda message: print(message, file=sys.stderr),
         )
         critique = asyncio.run(Critic().run(request, context))
-    except (SourceError, TaskFailed) as error:
-        print(f"critic: {error}", file=sys.stderr)
+    except ValidationError as error:
+        reasons = "; ".join(item["msg"].removeprefix("Value error, ") for item in error.errors())
+        print(f"critic: {reasons}", file=sys.stderr)
+        return 1
+    except (SourceError, TaskFailed, OSError) as error:
+        spent = f"\nAbout ${budget.spent_usd:.2f} was spent." if budget.spent_usd else ""
+        print(f"critic: {error}{spent}", file=sys.stderr)
         return 1
 
-    options.out.mkdir(parents=True, exist_ok=True)
-    markdown = options.out / "critique.md"
-    markdown.write_text(to_markdown(critique), encoding="utf-8")
-    (options.out / "critique.json").write_text(critique.model_dump_json(indent=2), encoding="utf-8")
-    found = count_findings(len(critique.findings))
-    print(f"{found}, about ${critique.cost_usd:.2f}. See {markdown}")
+    reports = {
+        "critique.json": critique.model_dump_json(indent=2),
+        "critique.md": to_markdown(critique),
+        "critique.html": to_html(critique),
+    }
+    for name, text in reports.items():
+        (options.out / name).write_text(text, encoding="utf-8")
+    if critique.findings:
+        print(f"\n{to_table(critique, shutil.get_terminal_size().columns)}\n")
+    print(f"{count_findings(len(critique.findings))}, about ${critique.cost_usd:.2f}.")
+    print(f"Read it in a browser: {options.out / 'critique.html'}")
+    print(f"Or as text: {options.out / 'critique.md'}")
     return 0
 
 

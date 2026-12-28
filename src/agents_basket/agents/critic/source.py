@@ -6,28 +6,36 @@ project never come within its reach.
 
 from __future__ import annotations
 
+import hashlib
 import os
 import re
 import shutil
 import subprocess
 from collections import Counter
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from fnmatch import fnmatch
+from fnmatch import fnmatch, fnmatchcase
 from pathlib import Path, PurePosixPath
 from tempfile import TemporaryDirectory
 
 MAX_FILE_BYTES = 1_000_000
 MAX_LISTED_FILES = 400
 DOCUMENT_SUFFIXES = {".md", ".markdown", ".txt", ".rst", ".adoc"}
+REPORT_FOLDER = "critic-report"
 SKIPPED_FOLDERS = {
-    ".git", ".hg", ".svn", ".venv", "venv", "node_modules", "__pycache__", ".idea", ".tox",
-    ".mypy_cache", ".pytest_cache", ".ruff_cache", ".next", ".gradle", "dist", "build", "target",
+    ".git", ".hg", ".svn", ".venv", "venv", "node_modules", "__pycache__", REPORT_FOLDER,
 }  # fmt: skip
+"""Never the author's own work, whatever git says. An earlier report would sway a new one."""
+GENERATED_FOLDERS = SKIPPED_FOLDERS | {
+    ".idea", ".tox", ".mypy_cache", ".pytest_cache", ".ruff_cache", ".next", ".gradle", "dist",
+    "build", "target",
+}  # fmt: skip
+"""Usually generated. Skipped only when there is no git to say which files matter."""
 SECRET_NAMES = (
     ".env", ".env.*", "*.pem", "*.key", "*.p12", "*.pfx", "*.jks", "id_rsa*", "id_ed25519*",
-    ".npmrc", ".pypirc", ".netrc", "credentials.json",
+    ".npmrc", ".pypirc", ".netrc", ".htpasswd", "credentials.json", "service-account*.json",
+    "*.tfstate", "*.tfstate.*", "*.tfvars",
 )  # fmt: skip
 SAFE_ENV_ENDINGS = (".example", ".sample", ".template", ".dist")
 MANIFESTS = {
@@ -54,6 +62,8 @@ class ProjectMap:
     """Files that look like secrets. Their names are known but their content is not copied."""
     skipped: list[str] = field(default_factory=list)
     """Files that are binary, too large, or links."""
+    chosen: list[str] | None = None
+    """The files that findings may be about. None means all of them."""
 
     def describe(self) -> str:
         if self.is_document:
@@ -79,6 +89,13 @@ class ProjectMap:
             )
         if self.skipped:
             parts.append(f"Not copied (binary, over 1 MB, or a link): {len(self.skipped)} files.")
+        if self.chosen is not None:
+            parts.append(
+                "Only findings about these files are wanted. Read the others for context:\n"
+                + "\n".join(self.chosen[:MAX_LISTED_FILES])
+            )
+            if len(self.chosen) > MAX_LISTED_FILES:
+                parts.append(f"... and {len(self.chosen) - MAX_LISTED_FILES} more.")
         parts.append("Files:\n" + "\n".join(listed))
         if len(self.files) > len(listed):
             parts.append(f"... and {len(self.files) - len(listed)} more. Use Glob to find them.")
@@ -92,10 +109,18 @@ class Source:
 
 
 @contextmanager
-def open_source(target: str) -> Iterator[Source]:
-    """Copy the readable part of `target` to a temporary folder for as long as it is needed."""
+def open_source(
+    target: str, paths: Sequence[str] = (), since: str | None = None
+) -> Iterator[Source]:
+    """Copy the readable part of `target` to a temporary folder for as long as it is needed.
+
+    `paths` and `since` choose which files to report on. The others are copied too, for context.
+    """
+    if since is not None and ("://" in target or not Path(target).expanduser().is_dir()):
+        raise SourceError("Changes since a commit can only be found in a local folder.")
     with TemporaryDirectory(prefix="critic-") as temporary:
-        copy = Path(temporary, "project")
+        # On a Mac the temporary folder is behind a link, and the model reports the real path.
+        copy = Path(temporary).resolve() / "project"
         copy.mkdir()
         if "://" in target:
             origin = _clone(target, Path(temporary, "clone"))
@@ -112,7 +137,61 @@ def open_source(target: str) -> Iterator[Source]:
             raise SourceError(f"There is no file or folder at {target}.")
         if not project.files:
             raise SourceError(f"There is nothing readable in {target}.")
+        if since is not None:
+            changed = _changed_since(since, origin, copy, project)
+            if not changed:
+                raise SourceError(f"No readable file has changed since {since}.")
+            project.chosen = changed
+        if paths:
+            project.chosen = [
+                path
+                for path in (sorted(project.files) if project.chosen is None else project.chosen)
+                if any(_matches(path, wanted) for wanted in paths)
+            ]
+            if not project.chosen:
+                raise SourceError(f"No file to report on matches {', '.join(paths)}.")
         yield Source(copy, project)
+
+
+def _matches(path: str, wanted: str) -> bool:
+    wanted = wanted.strip().removeprefix("./").rstrip("/")
+    return wanted in ("", ".") or path.startswith(f"{wanted}/") or fnmatchcase(path, wanted)
+
+
+def _changed_since(ref: str, origin: Path, copy: Path, project: ProjectMap) -> list[str]:
+    """Files that differ from where the current branch left `ref`, committed or not.
+
+    `git diff` can start programs that the project's own git settings name, so this compares the
+    hashes that git stored with the content of the copy instead.
+    """
+    git = ["git", "-C", str(origin)]
+    commit = _git(
+        [*git, "rev-parse", "--verify", "--quiet", "--end-of-options", f"{ref}^{{commit}}"]
+    )
+    if commit.returncode != 0:
+        raise SourceError(f"Git does not know {ref} in this folder.")
+    start = commit.stdout.strip()
+    base = _git([*git, "merge-base", start, "HEAD"])
+    if base.returncode == 0:
+        start = base.stdout.strip()
+    tree = _git([*git, "ls-tree", "-r", "-z", start])
+    if tree.returncode != 0:
+        raise SourceError(f"Could not read {ref}: {tree.stderr.strip()}")
+    before = {}
+    for entry in filter(None, tree.stdout.split("\0")):
+        facts, path = entry.split("\t", 1)
+        before[path] = facts.split()[2]
+    return [
+        path
+        for path in sorted(project.files)
+        if path not in before or before[path] != _blob_hash(copy / path, len(before[path]))
+    ]
+
+
+def _blob_hash(file: Path, length: int) -> str:
+    content = file.read_bytes()
+    algorithm = hashlib.sha256 if length == 64 else hashlib.sha1
+    return algorithm(b"blob %d\0" % len(content) + content).hexdigest()
 
 
 def _clone(link: str, destination: Path) -> Path:
@@ -142,7 +221,7 @@ def _list_files(folder: Path) -> list[str]:
     else:
         found = []
         for parent, folders, names in os.walk(folder):
-            folders[:] = [name for name in folders if name not in SKIPPED_FOLDERS]
+            folders[:] = [name for name in folders if name not in GENERATED_FOLDERS]
             found += [Path(parent, name).relative_to(folder).as_posix() for name in names]
     return sorted(
         {path for path in found if not SKIPPED_FOLDERS.intersection(PurePosixPath(path).parts[:-1])}

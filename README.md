@@ -25,18 +25,43 @@ strongest honest case against it, starting with whether it achieves its objectiv
     uv run critic design.md --objective "Cut missed appointments by half" \
         --constraints "Two developers, six weeks"
 
-It writes `critic-report/critique.md` for people and `critic-report/critique.json` for programs.
+It prints a short table and writes three files to `critic-report`:
+
+- `critique.html` for reading in a browser, with filters by level, category, effort and text
+- `critique.md` for reading as text or pasting into an issue
+- `critique.json` for programs
 
 | Option | Use |
 | --- | --- |
 | `--objective` | What the project is meant to achieve. Without it, the critic infers one and says so |
 | `--constraints` | Anything that limits what is sensible, such as team size or expected load |
 | `--stage` | `prototype`, `growing` or `production` |
-| `--focus` | Only some categories, such as `security tests` |
 | `--strictness` | `lenient`, `strict` (default) or `ruthless` |
 | `--budget` | Stop near this many US dollars. The default is 1. It is an estimate, not a hard limit |
 | `--model` | A Claude model. The default is `claude-haiku-5-5`, which is the cheapest |
+| `--out` | Where to write the reports |
 | `--dry-run` | List what the critic would look at, without using a model |
+
+### Filters
+
+All are optional and can be combined. A filtered report says so at the top, and lists what the
+filters left out.
+
+| Filter | Use |
+| --- | --- |
+| `--focus` | Only these categories, such as `tests,security`. Uses fewer model calls |
+| `--skip` | All categories except these |
+| `--path` | Only findings about a file, folder or pattern, such as `src/api` or `'*.sql'`. Can be repeated |
+| `--since` | Only findings about files changed since a git branch, tag or commit, such as `main` |
+| `--min-level` | Leave out anything less urgent than `fix-now`, `fix-soon`, `improve` or `consider` |
+| `--top` | Only this many findings, the most urgent ones |
+
+The categories are `objective`, `architecture`, `structure`, `correctness`, `security`,
+`efficiency`, `tests` and `operations`. With `--path` and `--since`, the critic can still read the
+rest of the project for context.
+
+    uv run critic . --focus tests                   # what is not tested, and should be
+    uv run critic . --since main --min-level fix-soon   # before you merge a branch
 
 ### How it works
 
@@ -78,6 +103,9 @@ The first runs, on 28 December 2026, one per model:
 Sonnet explained consequences in more depth and ran before the combining step existed. Haiku made
 one wrong claim, about database locks. The sample is tiny, so expect larger projects to cost more
 and to be harder. For an important decision, use `--model claude-sonnet-5-6 --budget 3`.
+
+On a real project of about 7,800 lines, `claude-opus-5-6` cost $3.93 and raised 22 findings. The
+first four were tried in a browser or a test, and all four were real.
 
 ## Add an agent
 

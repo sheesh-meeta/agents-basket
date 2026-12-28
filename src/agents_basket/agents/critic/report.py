@@ -1,10 +1,10 @@
-"""Writes a critique as Markdown for people."""
+"""Writes a critique for people: Markdown, and a short table for the terminal."""
 
 from __future__ import annotations
 
 import re
 
-from .models import Critique, Evidence, EvidenceKind, Finding, Level
+from .models import Critique, Effort, Evidence, EvidenceKind, Finding, Level
 
 LEVEL_MEANING = {
     Level.FIX_NOW: "Breaks the objective, loses data, or exposes users.",
@@ -17,13 +17,21 @@ LEVEL_MEANING = {
 def to_markdown(critique: Critique) -> str:
     reading = critique.understanding
     inferred = " (inferred, because none was given)" if critique.objective_was_inferred else ""
-    lines = [
-        "# Critique",
-        "",
-        f"Target: `{critique.target}`",
-        "",
-        _headline(critique),
-        "",
+    lines = ["# Critique", "", f"Target: `{critique.target}`", "", _headline(critique), ""]
+    if critique.scope:
+        lines += ["**This is a partial critique.** It used these filters:", ""]
+        lines += [*_bullets(critique.scope), ""]
+    if critique.findings:
+        lines += [
+            "| # | Level | Problem | Where | Category | Effort |",
+            "| --- | --- | --- | --- | --- | --- |",
+            *(_row(number, finding) for number, finding in enumerate(critique.findings, start=1)),
+            "",
+        ]
+    if quick := quick_wins(critique):
+        links = ", ".join(f"[{number}](#finding-{number})" for number in quick)
+        lines += [f"**Quick wins** (urgent and small): {links}", ""]
+    lines += [
         f"**Objective{inferred}:** {reading.objective}",
         "",
         f"**What it is:** {reading.summary}",
@@ -48,11 +56,69 @@ def to_markdown(critique: Critique) -> str:
         lines += ["## Keep as it is", "", *_bullets(reading.keep), ""]
     if reading.assumptions:
         lines += ["## Assumptions it rests on", "", *_bullets(reading.assumptions), ""]
-    if critique.dropped:
-        rejected = [f"{item.title} {item.reason}" for item in critique.dropped]
-        lines += ["## Raised and rejected", "", *_bullets(rejected), ""]
-    lines += [f"Cost of this critique: about ${critique.cost_usd:.2f}.", ""]
+    for heading, items in (
+        ("Left out by your filters", critique.left_out),
+        ("Raised and rejected", critique.dropped),
+    ):
+        if items:
+            listed = _bullets([f"{item.title} {item.reason}" for item in items])
+            lines += _folded(f"{heading} ({len(items)})", [*listed, ""])
+    return "\n".join([*lines, run_note(critique), ""])
+
+
+def to_table(critique: Critique, width: int) -> str:
+    """The findings as one line each, for the terminal."""
+    rows = [
+        (str(number), finding.level.title, finding.effort.value, " ".join(finding.title.split()))
+        for number, finding in enumerate(critique.findings, start=1)
+    ]
+    rows.insert(0, ("#", "Level", "Effort", "Problem"))
+    sizes = [max(len(row[column]) for row in rows) for column in range(3)]
+    space = max(20, width - sum(sizes) - 6)
+    lines = []
+    for *cells, title in rows:
+        short = title if len(title) <= space else title[: space - 3].rstrip() + "..."
+        start = "  ".join(cell.ljust(size) for cell, size in zip(cells, sizes, strict=True))
+        lines.append(f"{start}  {short}")
     return "\n".join(lines)
+
+
+def quick_wins(critique: Critique) -> list[int]:
+    """The numbers of the findings that are urgent but take little work."""
+    urgent = (Level.FIX_NOW, Level.FIX_SOON)
+    return [
+        number
+        for number, finding in enumerate(critique.findings, start=1)
+        if finding.level in urgent and finding.effort is Effort.SMALL
+    ]
+
+
+def run_note(critique: Critique) -> str:
+    return (
+        f"Made by critic {critique.critic_version} with {critique.model}. "
+        f"Cost: about ${critique.cost_usd:.2f} of a ${critique.budget_usd:.2f} limit."
+    )
+
+
+def place(finding: Finding) -> str:
+    """Where to look first. Empty if the finding is not about one file."""
+    for item in finding.evidence:
+        if item.path:
+            return f"{item.path}:{item.line}" if item.line else item.path
+    return ""
+
+
+def _row(number: int, finding: Finding) -> str:
+    where = place(finding)
+    cells = [
+        f"[{number}](#finding-{number})",
+        finding.level.title,
+        finding.title,
+        f"`{where}`" if where else "",
+        finding.category.title,
+        finding.effort.value,
+    ]
+    return "| " + " | ".join(" ".join(cell.split()).replace("|", "\\|") for cell in cells) + " |"
 
 
 def _headline(critique: Critique) -> str:
@@ -72,20 +138,31 @@ def count_findings(number: int) -> str:
 
 def _finding(number: int, finding: Finding) -> list[str]:
     categories = [finding.category.title, *(c.title for c in finding.also_raised_as)]
-    label = f"{', '.join(categories)} · {finding.confidence.value} confidence"
+    label = f"{', '.join(categories)} · {finding.effort.value} effort"
+    label += f" · {finding.confidence.value} confidence"
     if not finding.challenged:
         label += " · not challenged"
-    lines = [f"### {number}. {finding.title}", "", f"*{label}*", ""]
-    for item in finding.evidence:
-        lines += _evidence(item)
-    if finding.includes:
-        lines += ["Also covers:", "", *_bullets(finding.includes), ""]
-    return lines + [
+    lines = [
+        f'<a id="finding-{number}"></a>',
+        "",
+        f"### {number}. {finding.title}",
+        "",
+        f"*{label}*",
+        "",
         f"**Why it matters:** {finding.why_it_matters}",
         "",
         f"**What to do:** {finding.what_to_do}",
         "",
+        *_evidence(finding.evidence[0]),
     ]
+    more = [line for item in finding.evidence[1:] for line in _evidence(item)]
+    if finding.includes:
+        more += ["Also covers:", "", *_bullets(finding.includes), ""]
+    return lines + (_folded("More evidence", more) if more else [])
+
+
+def _folded(summary: str, lines: list[str]) -> list[str]:
+    return ["<details>", f"<summary>{summary}</summary>", "", *lines, "</details>", ""]
 
 
 def _evidence(item: Evidence) -> list[str]:

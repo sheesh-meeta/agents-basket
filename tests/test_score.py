@@ -38,9 +38,8 @@ def test_scoring():
     injection = draft("SQL injection", text="WHERE name LIKE '%{name}%'")
     decoy = draft("Another injection", text="WHERE id IN ({marks})")
     unused = draft("Nothing calls this", text="def day_sheet(db, day):")
-    runtime = ScriptedRuntime(
-        criticize_risk_and_cost=raised
-    )
+    raised = notes(injection, decoy, unused, draft("Other"))
+    runtime = ScriptedRuntime(criticize_risk_and_cost=raised)
     result = score.score(criticize(runtime), KEY)
     assert {name: len(items) for name, items in result.items()} == {
         "caught": 1, "ranked too low": 0, "missed": 6, "false alarms": 1, "to judge by hand": 2,

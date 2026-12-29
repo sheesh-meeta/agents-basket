@@ -13,6 +13,7 @@ from agents_basket.agents.critica.models import (
     DraftFinding,
     Evidence,
     Overlaps,
+    Rechecks,
     SkepticNotes,
     Understanding,
     Verdict,
@@ -56,7 +57,8 @@ class ScriptedRuntime:
             Understanding: READING,
             CriticNotes: CriticNotes(findings=[]),
             SkepticNotes: SkepticNotes(verdicts=[]),
-            Overlaps: Overlaps(groups=[]),
+            Overlaps: Overlaps(groups=[], case_against=""),
+            Rechecks: Rechecks(answers=[]),
         }
         answer = self.answers.get(key, empty[task.output_type])
         if isinstance(answer, Exception):
@@ -178,7 +180,10 @@ def test_findings_about_the_same_problem_are_joined():
         ),
         criticize_risk_and_cost=notes(draft("Input is trusted", line=5, text="CREATE TABLE")),
         # 9 does not exist, a group of one means nothing, and 1 is already in a group.
-        combine=Overlaps(groups=[{"findings": [1, 3, 9]}, {"findings": [2]}, {"findings": [1, 2]}]),
+        combine=Overlaps(
+            groups=[{"findings": [1, 3, 9]}, {"findings": [2]}, {"findings": [1, 2]}],
+            case_against="",
+        ),
     )
     critique = criticize(runtime)
     assert [f.title for f in critique.findings] == ["Unrelated", "Input is trusted"]
@@ -197,7 +202,7 @@ def test_joined_findings_do_not_repeat_the_same_lines():
             draft("One line of it", Category.CORRECTNESS, line=5, text="EXISTS bookings"),
             draft("Elsewhere", Category.CORRECTNESS, line=30, text="LIKE '%{name}%'"),
         ),
-        combine=Overlaps(groups=[{"findings": [1, 2, 3]}]),
+        combine=Overlaps(groups=[{"findings": [1, 2, 3]}], case_against=""),
     )
     evidence = criticize(runtime).findings[0].evidence
     assert [item.line for item in evidence] == [5, 37]
@@ -345,3 +350,14 @@ def test_the_run_is_recorded():
     critique = criticize(ScriptedRuntime(), budget=3.0)
     assert (critique.model, critique.budget_usd) == ("scripted", 3.0)
     assert "with scripted. Cost: about $0.50 of a $3.00 limit." in to_markdown(critique)
+
+
+def test_a_critique_goes_on_without_an_overview():
+    runtime = ScriptedRuntime(
+        understand=TaskFailed("it reached its limit", cost_usd=0.1),
+        criticize_upkeep=notes(draft("Untested", Category.TESTS)),
+    )
+    critique = criticize(runtime, objective="Win")
+    assert [f.title for f in critique.findings] == ["Untested"]
+    assert critique.understanding.objective == "Win"
+    assert "without an overview" in critique.not_examined[0]

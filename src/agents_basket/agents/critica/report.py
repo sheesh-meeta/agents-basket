@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 
-from .models import Confidence, Critique, Evidence, EvidenceKind, Finding, Level
+from .models import Confidence, Critique, DraftFinding, Evidence, EvidenceKind, Finding, Level
 
 LEVEL_MEANING = {
     Level.FIX_NOW: "Breaks the goal, loses data or exposes users.",
@@ -29,31 +29,36 @@ def to_markdown(critique: Critique) -> str:
         "",
         f"**Objective{inferred}:** {critique.understanding.objective}",
         "",
-        f"**{headline(critique)}**",
-        "",
     ]
+    if critique.case_against:
+        lines += [f"> {' '.join(critique.case_against.split())}", ""]
+    lines += [f"**{headline(critique)}** {progress(critique)}".rstrip(), ""]
     if critique.scope:
         lines += ["This is a partial critique. It used these filters:", ""]
-        lines += [*_bullets(critique.scope), ""]
+        lines += [*bullets(critique.scope), ""]
     if critique.not_examined:
-        lines += ["Gaps in this critique:", "", *_bullets(critique.not_examined), ""]
+        lines += ["Gaps in this critique:", "", *bullets(critique.not_examined), ""]
     if critique.findings:
         lines += [
             "| # | Urgency | Problem | Where | Effort |",
             "| --- | --- | --- | --- | --- |",
-            *(_row(number, finding) for number, finding in enumerate(critique.findings, start=1)),
+            *(_row(finding.number, finding) for finding in critique.findings),
             "",
         ]
     for level, findings in by_level(critique):
         lines += [f"## {LEVEL_MARK[level]} {level.title}", "", LEVEL_MEANING[level], ""]
         for number, finding in findings:
             lines += _finding(number, finding)
+    for heading, items in (("Fixed", critique.fixed), ("Accepted by you", critique.accepted)):
+        if items:
+            told = [f"{item.number}. {item.title} {item.note}".rstrip() for item in items]
+            lines += [f"## {heading}", "", *bullets(told), ""]
     return "\n".join([*lines, *closing_notes(critique), ""])
 
 
 def by_level(critique: Critique) -> list[tuple[Level, list[tuple[int, Finding]]]]:
     """The numbered findings of each level that has any, most urgent first."""
-    numbered = list(enumerate(critique.findings, start=1))
+    numbered = [(finding.number, finding) for finding in critique.findings]
     groups = [(level, [pair for pair in numbered if pair[1].level is level]) for level in Level]
     return [(level, findings) for level, findings in groups if findings]
 
@@ -61,8 +66,8 @@ def by_level(critique: Critique) -> list[tuple[Level, list[tuple[int, Finding]]]
 def to_table(critique: Critique, width: int) -> str:
     """The findings as one line each, for the terminal."""
     rows = [
-        (str(number), finding.level.title, finding.effort.value, " ".join(finding.title.split()))
-        for number, finding in enumerate(critique.findings, start=1)
+        (str(f.number), f.level.title, f.effort.value, " ".join(f.title.split()))
+        for f in critique.findings
     ]
     rows.insert(0, ("#", "Urgency", "Effort", "Problem"))
     sizes = [max(len(row[column]) for row in rows) for column in range(3)]
@@ -82,6 +87,18 @@ def headline(critique: Critique) -> str:
     return f"{count_findings(len(critique.findings))}: {', '.join(counts)}."
 
 
+def progress(critique: Critique) -> str:
+    """How this version differs from the one before. Empty if there is nothing to compare."""
+    if critique.version is None or critique.version == 1:
+        return ""
+    new = sum(finding.since == critique.version for finding in critique.findings)
+    before = len(critique.findings) - new
+    return (
+        f"Since version {critique.version - 1}: {len(critique.fixed)} fixed, {before} still open, "
+        f"{new} new."
+    )
+
+
 def closing_notes(critique: Critique) -> list[str]:
     notes = [
         f"Made by Critica {critique.critica_version} with {critique.model}. "
@@ -97,7 +114,7 @@ def closing_notes(critique: Critique) -> list[str]:
     return ["  \n".join(notes)]
 
 
-def place(finding: Finding) -> str:
+def place(finding: DraftFinding) -> str:
     """Where to look first. Empty if the finding is not about one file."""
     for item in finding.evidence:
         if item.path:
@@ -112,6 +129,8 @@ def labels(finding: Finding) -> list[str]:
         named.append(f"{finding.confidence.value} confidence")
     if not finding.challenged:
         named.append("not double-checked")
+    if finding.was is not None:
+        named.append(f"was {finding.was.title.lower()}")
     return named
 
 
@@ -124,6 +143,10 @@ def _row(number: int, finding: Finding) -> str:
         f"`{where}`" if where else "",
         finding.effort.value.capitalize(),
     ]
+    return table_row(cells)
+
+
+def table_row(cells: list[str]) -> str:
     return "| " + " | ".join(" ".join(cell.split()).replace("|", "\\|") for cell in cells) + " |"
 
 
@@ -135,7 +158,8 @@ def _finding(number: int, finding: Finding) -> list[str]:
     details = [finding.explanation, ""]
     details += [line for item in finding.evidence for line in _evidence(item)]
     if finding.includes:
-        details += ["Also covers:", "", *_bullets(finding.includes), ""]
+        details += ["Also covers:", "", *bullets(finding.includes), ""]
+    noted = [f"**{finding.note}**", ""] if finding.note else []
     return [
         f'<a id="finding-{number}"></a>',
         "",
@@ -143,15 +167,16 @@ def _finding(number: int, finding: Finding) -> list[str]:
         "",
         f"*{' · '.join(labels(finding))}*",
         "",
+        *noted,
         finding.impact,
         "",
         f"**Fix:** {finding.what_to_do}",
         "",
-        *_folded("Details and evidence", details),
+        *folded("Details and evidence", details),
     ]
 
 
-def _folded(summary: str, lines: list[str]) -> list[str]:
+def folded(summary: str, lines: list[str]) -> list[str]:
     return ["<details>", f"<summary>{summary}</summary>", "", *lines, "</details>", ""]
 
 
@@ -165,5 +190,5 @@ def _evidence(item: Evidence) -> list[str]:
     return [f"`{item.path}:{item.line}`", "", fence, item.text.strip("\n"), fence, ""]
 
 
-def _bullets(items: list[str]) -> list[str]:
+def bullets(items: list[str]) -> list[str]:
     return [f"- {item}" for item in items]

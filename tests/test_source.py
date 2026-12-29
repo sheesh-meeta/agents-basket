@@ -183,3 +183,17 @@ def test_the_copy_has_its_real_path(tmp_path, monkeypatch):
     (tmp_path / "a.md").write_text("text")
     with open_source(str(tmp_path / "a.md")) as source:
         assert source.folder == source.folder.resolve()
+
+
+def test_keys_written_in_code_never_reach_the_copy(tmp_path):
+    body = "\n".join(["MIIEvQIBADANBgkqhkiG9w0BAQEFAASC" * 2] * 3)
+    block = f"-----BEGIN PRIVATE KEY-----\n{body}\n-----END PRIVATE KEY-----"
+    token = "ghp_" + "a1B2" * 9
+    (tmp_path / "a.py").write_text(f'KEY = """{block}"""\nTOKEN = "{token}"\nask = "sk-learn"\n')
+    with open_source(str(tmp_path)) as source:
+        text = (source.folder / "a.py").read_text()
+        assert "MIIE" not in text and token not in text
+        assert text.count("a secret was here") == 2
+        assert "sk-learn" in text
+        assert text.splitlines()[5].startswith("TOKEN")
+        assert "looks like a real key" in source.map.describe()

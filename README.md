@@ -72,6 +72,25 @@ rest of the project for context.
     uv run critica . --focus tests                   # what is not tested, and should be
     uv run critica . --since main --min-level fix-soon   # before you merge a branch
 
+### Its memory
+
+In a local project, Critica keeps a record that grows with every critique. `CRITICA.md` is for
+people: the versions so far, what is open, what you accepted and what was fixed. `.critica` holds
+the same for the next run. Commit both, so that the record travels with the code. Use `--no-record`
+to leave the project untouched.
+
+- **Findings keep their number.** Each run checks the earlier ones again and looks for new ones.
+- **Nothing closes without proof.** A finding counts as fixed only if its quoted code is gone, or if
+  a quote from the project shows the fix. If removed code comes back, the finding reopens.
+- **Your reasons are tested.** To live with a finding, say why:
+
+      uv run critica accept 4 --because "Only one clinic uses this" --project path/to/project
+
+  Later runs check whether the reason still holds. If the code shows that it does not, the finding
+  comes back and says so.
+- **Urgency follows the project.** Give the `--stage` and levels are judged again for it, so what was
+  optional in a prototype can become "fix now" in production.
+
 ### Use it from another agent
 
 `critica-mcp` offers Critica over the [Model Context Protocol](https://modelcontextprotocol.io),
@@ -106,15 +125,17 @@ decide what the agent cannot change:
 | `--root` | The only local folder it may read. The default is the open project |
 | `--model` | The default is `claude-haiku-5-5` |
 | `--budget` | Stop each critique near this many US dollars. The default is 1 |
+| `--no-record` | Do not keep `CRITICA.md` in the project |
 | `--total-budget` | Refuse new critiques after spending this much. The default is 3, until a restart |
 
 ### How it works
 
 1. **Map.** Copies the readable files to a temporary folder and lists them. No model is used.
 2. **Understand.** Writes down the objective, the design and the assumptions.
-3. **Criticize.** Four specialists work in parallel, each on two of the eight categories.
+3. **Criticize.** Four specialists work in parallel, each on two of the eight categories. If there is
+   a record, a fifth task checks the earlier findings again.
 4. **Challenge.** A skeptic goes back to the source and tries to disprove each finding.
-5. **Combine.** Joins findings that one change would resolve.
+5. **Combine.** Joins findings that one change would resolve, and sums up the case in a sentence.
 6. **Rank.** Orders what is left from "fix now" to "optional".
 
 Before step 4, code checks that every quote really is in the project and corrects its line number.
@@ -123,19 +144,22 @@ examined, and `critique.json` lists the findings that were rejected or left out,
 
 ### Safety
 
-- Critica can read, but it cannot change files or run commands.
+- The model can read, but it cannot change files or run commands. Only `CRITICA.md` and `.critica`
+  are written in the project, by ordinary code.
 - It reads a copy that leaves out files ignored by git, links, and files whose names suggest
   secrets, such as `.env`. The names of the withheld files are shown to it, but not the content.
 - It ignores agent settings inside the project, such as `.claude`.
 - The files it reads are sent to Anthropic's API.
 
-A secret written directly in source code is not filtered out, and would be sent.
+Keys with a well-known shape, such as those of AWS, GitHub or Stripe, are also removed from the
+content of the copy. Other secrets written directly in source code are not recognized, and would be
+sent.
 
 ### Measure it
 
 `evals/critica/sample_project` is a small project with seven planted flaws and two decoys.
 
-    uv run critica evals/critica/sample_project
+    uv run critica evals/critica/sample_project --no-record
     uv run python evals/critica/score.py critica-report/critique.json
 
 The first runs, on 28 December 2026, one per model:

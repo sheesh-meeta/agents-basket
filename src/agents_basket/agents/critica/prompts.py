@@ -10,6 +10,7 @@ from .models import (
     Category,
     CritiqueRequest,
     DraftFinding,
+    Finding,
     Level,
     Stage,
     Strictness,
@@ -86,7 +87,28 @@ Group findings only when the same change would resolve all of them. Findings tha
 a topic but need different changes are separate problems. For example, a missing test for a \
 feature and a bug in that feature are separate. When in doubt, keep them apart.
 
+Findings that have a `record` number were already known. Never group two of those together.
+
+Then give the case against the project as it stands: what most stands between it and its goal. \
+Speak plainly to its author, as a strict colleague who wants it to succeed. Say what it adds up \
+to, not how many findings there are.
+
 What follows holds all you need, so there is no need to read the project.\
+"""
+
+RECHECK = """\
+Your job is to check findings from an earlier critique against the project as it is now. For each \
+one, go to the source. Take neither the finding's word nor the author's.
+
+- still_there: the problem is still there. Quote where it is now. Give the level that the evidence \
+supports at the project's present stage, which can be higher or lower than before.
+- fixed: it is resolved. Quote the code that resolves it. If the fix was to remove code, say so in \
+the note and give no evidence.
+- reason_holds: only for a finding marked as accepted. Its author chose to live with it for the \
+reason given, and that reason is still true. If the reason is no longer true, answer still_there, \
+quote what shows that it is no longer true, and explain it in the note.
+
+Answer for every finding. Do not add new ones.\
 """
 
 CATEGORY_GUIDE = {
@@ -183,6 +205,20 @@ def brief(request: CritiqueRequest, project: ProjectMap) -> str:
     return "\n\n".join(parts)
 
 
+def recheck_instructions() -> str:
+    return f"{STANCE}\n\n{RECHECK}"
+
+
+def with_known(brief: str, known: Sequence[str]) -> str:
+    if not known:
+        return brief
+    listed = "\n".join(f"- {title}" for title in known)
+    return (
+        f"{brief}\n\nThese problems are already on record. Do not report them again, even in "
+        f"other words:\n{listed}"
+    )
+
+
 def with_understanding(facts: str, understanding: Understanding) -> str:
     return (
         f"{facts}\n\nA colleague's reading of the project. It may be wrong:\n"
@@ -194,8 +230,21 @@ def with_findings(facts: str, findings: list[DraftFinding]) -> str:
     return f"{facts}\n\nFindings to test:\n{list_findings(findings)}"
 
 
-def to_combine(findings: Sequence[DraftFinding]) -> str:
-    return f"Findings:\n{list_findings(findings)}"
+def to_combine(objective: str, findings: Sequence[Finding]) -> str:
+    known = [
+        {"finding": place, "record": finding.number}
+        for place, finding in enumerate(findings, start=1)
+        if finding.number
+    ]
+    return (
+        f"Goal of the project:\n{objective}\n\nFindings:\n{list_findings(findings)}\n\n"
+        f"Already known:\n{json.dumps(known)}"
+    )
+
+
+def to_recheck(facts: str, earlier: list[dict]) -> str:
+    listed = json.dumps(earlier, indent=2, ensure_ascii=False)
+    return f"{facts}\n\nEarlier findings to check:\n{listed}"
 
 
 def list_findings(findings: Sequence[DraftFinding]) -> str:

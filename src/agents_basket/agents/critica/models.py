@@ -96,6 +96,12 @@ class CritiqueRequest(_Model):
         default=None, description="Report only this many findings, the most urgent ones."
     )
 
+    record: bool = Field(
+        default=False,
+        description="Remember this critique in the project (CRITICA.md and .critica), and check "
+        "the earlier findings again. Needs a local folder.",
+    )
+
     @property
     def categories(self) -> list[Category]:
         return [c for c in self.focus or list(Category) if c not in self.skip]
@@ -179,6 +185,36 @@ class Finding(DraftFinding):
     includes: list[str] = Field(
         default_factory=list, description="Titles of findings about the same problem, joined here."
     )
+    number: int = Field(default=0, description="Stays the same in later critiques, if recorded.")
+    since: int | None = Field(default=None, description="The version that first raised it.")
+    was: Level | None = Field(default=None, description="Its level last time, if that changed.")
+    note: str = Field(default="", description="What happened to it since the last version.")
+
+
+class RecheckResult(StrEnum):
+    STILL_THERE = "still_there"
+    FIXED = "fixed"
+    REASON_HOLDS = "reason_holds"
+
+
+class Recheck(_Model):
+    finding: int = Field(description="The number of the earlier finding.")
+    result: RecheckResult
+    level: Level = Field(description="The level the evidence supports now.")
+    evidence: list[Evidence] = Field(description="One or two quotes from the project as it is now.")
+    note: str = Field(description="What you saw, in one sentence.")
+
+
+class Rechecks(_Model):
+    answers: list[Recheck]
+
+
+class Settled(_Model):
+    """An earlier finding that needs no more work."""
+
+    number: int
+    title: str
+    note: str
 
 
 class SameProblem(_Model):
@@ -189,6 +225,10 @@ class SameProblem(_Model):
 
 class Overlaps(_Model):
     groups: list[SameProblem] = Field(description="Empty if every finding is a separate problem.")
+    case_against: str = Field(
+        description="The strongest honest case against the project as it stands, in at most two "
+        "sentences and 45 words."
+    )
 
 
 class Dropped(_Model):
@@ -200,7 +240,11 @@ class Critique(_Model):
     target: str
     understanding: Understanding
     objective_was_inferred: bool
+    case_against: str = Field(description="The critique in a sentence or two. May be empty.")
     findings: list[Finding] = Field(description="Most urgent first.")
+    version: int | None = Field(description="Counts the critiques on record. None if not recorded.")
+    fixed: list[Settled] = Field(description="Earlier findings that this critique found fixed.")
+    accepted: list[Settled] = Field(description="Findings the author accepted, with the reasons.")
     left_out: list[Dropped] = Field(description="Found, but outside the filters of the request.")
     dropped: list[Dropped] = Field(description="Raised, then rejected.")
     not_examined: list[str] = Field(description="Gaps in this critique, in plain words.")

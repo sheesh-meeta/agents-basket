@@ -10,7 +10,7 @@ from html import escape
 from importlib.resources import files
 
 from .models import Category, Critique, Effort, Evidence, EvidenceKind, Finding, Level
-from .report import LEVEL_MEANING, by_level, closing_notes, labels
+from .report import LEVEL_MEANING, by_level, closing_notes, labels, progress
 
 
 def to_html(critique: Critique) -> str:
@@ -36,6 +36,10 @@ def to_html(critique: Critique) -> str:
     ):
         if items:
             body.append(f'<div class="notice"><strong>{heading}</strong>{_list(items)}</div>')
+    if critique.case_against:
+        body.insert(-1, f'<p class="case">{_prose(critique.case_against)}</p>')
+    if compared := progress(critique):
+        body.append(f"<p>{compared}</p>")
     if critique.findings:
         body += [_filters(critique.findings), '<p id="count" role="status"></p>']
     else:
@@ -47,6 +51,10 @@ def to_html(critique: Critique) -> str:
             *(_finding(number, finding) for number, finding in findings),
             "</section>",
         ]
+    for heading, items in (("Fixed", critique.fixed), ("Accepted by you", critique.accepted)):
+        if items:
+            told = [f"{item.number}. {item.title} {item.note}" for item in items]
+            body.append(f"<section><h2><strong>{heading}</strong></h2>{_list(told)}</section>")
     notes = "<br>".join(escape(line) for line in closing_notes(critique)[0].splitlines())
     body.append(f"<footer>{notes}</footer>")
     return "\n".join(
@@ -136,6 +144,7 @@ def _finding(number: int, finding: Finding) -> str:
         f"<span>{_prose(finding.impact)}</span>",
         f'<span class="labels"><span class="badge">{finding.level.title}</span> ',
         f"{' · '.join(labels(finding))}</span>",
+        f'<span class="note">{_prose(finding.note)}</span>' if finding.note else "",
         "</span></summary>",
         f"<h3>What to do</h3><p>{_prose(finding.what_to_do)}</p>",
         f"<h3>How it happens</h3><p>{_prose(finding.explanation)}</p>",

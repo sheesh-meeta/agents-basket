@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from importlib.metadata import version
+from pathlib import Path
 
 from ...core import ModelTask, RunContext, TaskFailed
 from . import prompts
@@ -21,13 +22,28 @@ from .models import (
     Finding,
     Level,
     Overlaps,
+    Recheck,
+    Rechecks,
     Ruling,
+    Settled,
     SkepticNotes,
     Strictness,
     Understanding,
 )
+from .record import (
+    Issue,
+    Record,
+    State,
+    as_draft,
+    as_finding,
+    close_version,
+    open_record,
+    save_record,
+    settle,
+    settled,
+)
 from .report import count_findings
-from .source import Source, open_source
+from .source import Source, SourceError, open_source
 
 UNDERSTAND_SHARE = 0.15
 CRITICIZE_SHARE = 0.55
@@ -43,23 +59,51 @@ class Critica:
     description = "Criticizes a software project or design and ranks what to improve first."
 
     async def run(self, request: CritiqueRequest, context: RunContext) -> Critique:
+        folder = Path(request.target).expanduser()
+        if request.record and ("://" in request.target or not folder.is_dir()):
+            raise SourceError("Critica can only keep a record in a local folder.")
+        record = open_record(folder) if request.record else None
         opening = open_source(request.target, request.paths, request.since)
         # Cloning and copying can be slow, and other work may share this event loop.
         source = await asyncio.to_thread(opening.__enter__)
         try:
-            return await _Critique(request, context, source).run()
+            critique = await _Critique(request, context, source, record).run()
         finally:
             opening.__exit__(None, None, None)
+        if record is not None:
+            close_version(
+                record,
+                folder,
+                stage=request.stage,
+                model=critique.model,
+                cost_usd=critique.cost_usd,
+                scope=critique.scope,
+                case_against=critique.case_against,
+                new=sum(issue.history[0].version == critique.version for issue in record.issues),
+                fixed=len(critique.fixed),
+            )
+            save_record(record, folder)
+        return critique
 
 
 class _Critique:
-    def __init__(self, request: CritiqueRequest, context: RunContext, source: Source) -> None:
+    def __init__(
+        self,
+        request: CritiqueRequest,
+        context: RunContext,
+        source: Source,
+        record: Record | None = None,
+    ) -> None:
         self.request = request
         self.context = context
         self.source = source
+        self.record = Record() if record is None else record
+        self.version = self.record.next_version
         self.budget_usd = context.budget.remaining_usd
         self.spent_before = context.budget.spent_usd
         self.facts = prompts.brief(request, source.map)
+        self.case_against = ""
+        self.fixed: list[Settled] = []
         self.dropped: list[Dropped] = []
         self.left_out: list[Dropped] = []
         self.not_examined: list[str] = []
@@ -67,13 +111,20 @@ class _Critique:
     async def run(self) -> Critique:
         self.context.progress(f"Mapped {len(self.source.map.files)} files.")
         understanding = await self._understand()
-        brief = prompts.with_understanding(self.facts, understanding)
+        known = [i.finding.title for i in self.record.issues if i.state is not State.FIXED]
+        brief = prompts.with_known(
+            prompts.with_understanding(self.facts, understanding) if understanding else self.facts,
+            known,
+        )
 
         specialists = self._specialists()
+        earlier = [issue for issue in self.record.issues if self._covers(issue)]
         self._progress("Criticizing: " + ", ".join(name for name, _ in specialists))
-        limit = self.budget_usd * CRITICIZE_SHARE / len(specialists)
-        notes = await asyncio.gather(
-            *(self._criticize(name, wanted, brief, limit) for name, wanted in specialists)
+        shares = len(specialists) + any(issue.state is not State.FIXED for issue in earlier)
+        limit = self.budget_usd * CRITICIZE_SHARE / shares
+        still_open, *notes = await asyncio.gather(
+            self._recheck(earlier, limit),
+            *(self._criticize(name, wanted, brief, limit) for name, wanted in specialists),
         )
         if all(note is None for note in notes):
             raise TaskFailed("no critic could finish. " + " ".join(self.not_examined))
@@ -85,14 +136,20 @@ class _Critique:
         limit = for_challenges / max(1, len(batches))
         challenged = await asyncio.gather(*(self._challenge(batch, limit) for batch in batches))
 
-        findings = [finding for batch in challenged for finding in batch]
-        findings = await self._combine(self._strict_enough(findings))
-        findings = self._within_filters(rank(findings))
+        found = self._strict_enough([finding for batch in challenged for finding in batch])
+        objective = self.request.objective or (understanding.objective if understanding else "")
+        findings = rank(await self._combine(objective, still_open + found))
+        self._remember(findings)
         return Critique(
             target=self.request.target,
-            understanding=understanding,
+            understanding=understanding
+            or Understanding(summary="", objective=objective or "Unknown.", design=""),
             objective_was_inferred=not self.request.objective,
-            findings=findings,
+            case_against=self.case_against,
+            findings=self._within_filters(findings),
+            version=self.version if self.request.record else None,
+            fixed=self.fixed,
+            accepted=[settled(issue) for issue in self.record.with_state(State.ACCEPTED)],
             left_out=self.left_out,
             dropped=self.dropped,
             not_examined=self.not_examined,
@@ -102,6 +159,65 @@ class _Critique:
             critica_version=version("agents-basket"),
             cost_usd=round(self._spent(), 4),
         )
+
+    def _covers(self, issue: Issue) -> bool:
+        """Whether an earlier finding is inside the filters. The others are left as they are."""
+        chosen = self.source.map.chosen
+        return issue.finding.category in self.request.categories and (
+            chosen is None or any(item.path in chosen for item in issue.finding.evidence)
+        )
+
+    async def _recheck(self, earlier: list[Issue], limit_usd: float) -> list[Finding]:
+        """Settle each earlier finding, and return the ones that are open."""
+        asked = [issue for issue in earlier if issue.state is not State.FIXED]
+        answers: dict[int, Recheck] = {}
+        if asked:
+            listed = [
+                {
+                    "finding": issue.number,
+                    "accepted_because": issue.reason if issue.state is State.ACCEPTED else None,
+                    **issue.finding.model_dump(mode="json"),
+                }
+                for issue in asked
+            ]
+            try:
+                notes = await self.context.ask(
+                    ModelTask(
+                        name="recheck",
+                        instructions=prompts.recheck_instructions(),
+                        prompt=prompts.to_recheck(self.facts, listed),
+                        output_type=Rechecks,
+                        workspace=self.source.folder,
+                    ),
+                    limit_usd,
+                )
+                answers = {answer.finding: answer for answer in notes.answers}
+            except TaskFailed as error:
+                gap = f"{count_findings(len(asked))} from before not checked again: {error}."
+                self.not_examined.append(gap)
+        still_open = []
+        for issue in earlier:
+            state, level = issue.state, issue.finding.level
+            answer = answers.get(issue.number)
+            note = settle(issue, answer, self.source, self.version)
+            if issue.state is State.OPEN:
+                checked = answer is not None or state is State.FIXED
+                still_open.append(as_finding(issue, checked=checked, note=note, was=level))
+            elif issue.state is State.FIXED and state is not State.FIXED:
+                self.fixed.append(settled(issue))
+        return still_open
+
+    def _remember(self, findings: list[Finding]) -> None:
+        """Give every finding its number, and put what was learned on record."""
+        for finding in findings:
+            if finding.number:
+                issue = self.record.find(finding.number)
+                issue.finding = as_draft(finding)
+                issue.note(self.version)
+            else:
+                issue = self.record.add(finding)
+                issue.note(self.version)
+                finding.number, finding.since = issue.number, self.version
 
     def _spent(self) -> float:
         return self.context.budget.spent_usd - self.spent_before
@@ -125,18 +241,24 @@ class _Critique:
             scope.append(f"Only the {request.top} most urgent")
         return scope
 
-    async def _understand(self) -> Understanding:
+    async def _understand(self) -> Understanding | None:
         self.context.progress("Reading the project.")
-        return await self.context.ask(
-            ModelTask(
-                name="understand",
-                instructions=prompts.understand_instructions(),
-                prompt=self.facts,
-                output_type=Understanding,
-                workspace=self.source.folder,
-            ),
-            self.budget_usd * UNDERSTAND_SHARE,
-        )
+        try:
+            return await self.context.ask(
+                ModelTask(
+                    name="understand",
+                    instructions=prompts.understand_instructions(),
+                    prompt=self.facts,
+                    output_type=Understanding,
+                    workspace=self.source.folder,
+                ),
+                self.budget_usd * UNDERSTAND_SHARE,
+            )
+        except TaskFailed as error:
+            if not error.cost_usd:
+                raise  # The model could not be used at all, so nothing else would work.
+            self.not_examined.append(f"The critics worked without an overview: {error}.")
+            return None
 
     def _specialists(self) -> list[tuple[str, list[Category]]]:
         """Each critic's name and the categories it should cover in this run."""
@@ -215,7 +337,7 @@ class _Critique:
             kept.append(finding)
         return kept
 
-    async def _combine(self, findings: list[Finding]) -> list[Finding]:
+    async def _combine(self, objective: str, findings: list[Finding]) -> list[Finding]:
         if len(findings) < 2:
             return findings
         self._progress("Combining findings about the same problem")
@@ -224,7 +346,7 @@ class _Critique:
                 ModelTask(
                     name="combine",
                     instructions=prompts.combine_instructions(),
-                    prompt=prompts.to_combine(findings),
+                    prompt=prompts.to_combine(objective, findings),
                     output_type=Overlaps,
                     workspace=self.source.folder,
                 ),
@@ -233,6 +355,7 @@ class _Critique:
         except TaskFailed as error:
             self.not_examined.append(f"Findings may repeat each other: {error}.")
             return findings
+        self.case_against = overlaps.case_against.strip()
         return join(findings, overlaps)
 
     def _strict_enough(self, findings: list[Finding]) -> list[Finding]:
@@ -275,16 +398,24 @@ def rank(findings: list[Finding]) -> list[Finding]:
 
 
 def join(findings: list[Finding], overlaps: Overlaps) -> list[Finding]:
-    """Turn each group into its most urgent finding, carrying the evidence of the others."""
+    """Turn each group into one finding, carrying the evidence of the others.
+
+    That is the one already on record, if there is one, so that it keeps its number."""
     joined: list[Finding] = []
     used: set[int] = set()
     for group in overlaps.groups:
         numbers = {n for n in group.findings if 1 <= n <= len(findings)} - used
         if len(numbers) < 2:
             continue
-        used |= numbers
-        first, *others = rank([findings[n - 1] for n in numbers])
+        members = rank([findings[n - 1] for n in numbers])
+        known = [finding for finding in members if finding.number]
+        if len(known) > 1:
+            continue  # Two numbers on record stay two findings.
+        first = known[0] if known else members[0]
+        others = [finding for finding in members if finding is not first]
         lead = first.model_copy(deep=True)
+        if members[0].level is not first.level:
+            lead.level, lead.was = members[0].level, first.was or first.level
         for other in others:
             for item in other.evidence:
                 if not any(_same_lines(item, shown) for shown in lead.evidence):
@@ -293,6 +424,7 @@ def join(findings: list[Finding], overlaps: Overlaps) -> list[Finding]:
             if other.category not in (lead.category, *lead.also_raised_as):
                 lead.also_raised_as.append(other.category)
         del lead.evidence[MAX_EVIDENCE:]
+        used |= numbers
         joined.append(lead)
     alone = [finding for n, finding in enumerate(findings, start=1) if n not in used]
     return joined + alone

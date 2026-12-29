@@ -1,5 +1,6 @@
 import asyncio
 import json
+import shutil
 
 import pytest
 from mcp import Client
@@ -42,7 +43,7 @@ def test_an_agent_starts_a_critique_and_collects_it():
         full = await call("get_critique", critique_id=started["critique_id"], details=[2, 99])
         return done, full
 
-    done, full = talk(build_server(runtime, SAMPLE), conversation)
+    done, full = talk(build_server(runtime, SAMPLE, record=False), conversation)
     assert (done["status"], done["message"]) == ("finished", "2 findings: 2 fix soon.")
     assert done["scope"] == ["Categories: Tests"]
     assert done["findings"][0]["where"] == "clinic/store.py:1"
@@ -53,8 +54,25 @@ def test_an_agent_starts_a_critique_and_collects_it():
     assert full["findings"] == []
 
 
+def test_a_local_project_gets_a_record(tmp_path):
+    project = shutil.copytree(SAMPLE, tmp_path / "project")
+    runtime = ScriptedRuntime(criticize_upkeep=notes(draft("Untested", Category.TESTS)))
+
+    async def conversation(call):
+        await call("start_critique")
+        await call("get_critique", critique_id="1")
+        await call("start_critique")
+        return await call("get_critique", critique_id="2")
+
+    second = talk(build_server(runtime, project), conversation)
+    assert second["since_last"].startswith("Since version 1:")
+    assert (project / "CRITICA.md").exists()
+
+
 def test_waiting_is_short_and_a_critique_can_be_stopped():
-    server = build_server(SlowRuntime(), SAMPLE, limit_usd=1, total_usd=1, wait_seconds=0.05)
+    server = build_server(
+        SlowRuntime(), SAMPLE, record=False, limit_usd=1, total_usd=1, wait_seconds=0.05
+    )
 
     async def conversation(call):
         await call("start_critique")
@@ -79,7 +97,7 @@ def test_leaving_stops_the_spending():
     # Would take a minute if the critique were not cancelled.
     async def limited():
         async with asyncio.timeout(10):
-            await asyncio.to_thread(talk, build_server(runtime, SAMPLE), conversation)
+            await asyncio.to_thread(talk, build_server(runtime, SAMPLE, record=False), conversation)
 
     asyncio.run(limited())
 
@@ -98,7 +116,7 @@ def test_only_the_chosen_folder_can_be_read(tmp_path):
 
 
 def test_problems_are_explained_to_the_agent(tmp_path):
-    failing = ScriptedRuntime(understand=TaskFailed("it broke", cost_usd=0.2))
+    failing = ScriptedRuntime(understand=TaskFailed("it broke"))
 
     async def conversation(call):
         nothing = await call("get_critique", critique_id="7")
@@ -106,10 +124,10 @@ def test_problems_are_explained_to_the_agent(tmp_path):
         await call("start_critique")
         return nothing, empty, await call("get_critique", critique_id="1")
 
-    nothing, empty, failed = talk(build_server(failing, SAMPLE), conversation)
+    nothing, empty, failed = talk(build_server(failing, SAMPLE, record=False), conversation)
     assert "There is no critique 7" in nothing
     assert "leave no category" in empty
-    assert (failed["status"], failed["message"], failed["cost_usd"]) == ("failed", "it broke", 0.2)
+    assert (failed["status"], failed["message"], failed["cost_usd"]) == ("failed", "it broke", 0)
 
 
 @pytest.mark.parametrize("folder", ["/", "home"])

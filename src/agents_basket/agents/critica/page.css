@@ -38,6 +38,8 @@ button { cursor: pointer; }
 .main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .title { font-weight: 600; }
 .labels { margin-top: 4px; font-size: 13px; }
+.case { margin: 16px 0; font-size: 19px; }
+.note { font-size: 14px; font-weight: 600; }
 .badge { padding: 2px 8px; border-radius: 4px; background: var(--badge); color: var(--ink); font-size: 13px; font-weight: 600; white-space: nowrap; }
 .fix_now { --badge: #b3261e; --ink: #ffffff; }
 .fix_soon { --badge: #f5a623; --ink: #2b1a00; }

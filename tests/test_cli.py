@@ -61,4 +61,4 @@ def test_a_failed_run_says_what_it_cost(tmp_path, capsys, monkeypatch):
     assert cli.main([str(tmp_path / "a.md"), "--out", str(tmp_path / "out")]) == 1
     message = capsys.readouterr().err
     assert "Using claude-haiku-5-5. Stops near $1.00." in message
-    assert "it broke\nAbout $0.25 was spent." in message
+    assert "it broke" in message and "\nAbout $1.00 was spent." in message

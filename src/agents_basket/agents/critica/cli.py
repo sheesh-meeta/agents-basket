@@ -15,8 +15,9 @@ from ...core.claude_runtime import ClaudeRuntime
 from .agent import Critica
 from .models import Category, CritiqueRequest, Level, Stage, Strictness
 from .page import to_html
-from .report import count_findings, to_markdown, to_table
-from .source import REPORT_FOLDER, SourceError, open_source
+from .record import accept
+from .report import count_findings, progress, to_markdown, to_table
+from .source import RECORD_FILE, REPORT_FOLDER, SourceError, open_source
 
 # On the sample project this caught as much as a model that cost about eleven times more.
 DEFAULT_MODEL = "claude-haiku-5-5"
@@ -84,6 +85,8 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--dry-run", action="store_true",
                         help="list what would be read, without using a model")  # fmt: skip
 
+    parser.add_argument("--no-record", action="store_true",
+                        help=f"do not keep {RECORD_FILE} in the project")  # fmt: skip
     filters = parser.add_argument_group("filters", "Optional. They can be combined.")
     filters.add_argument("--focus", type=_categories, action="extend", default=[],
                          metavar="CATEGORIES",
@@ -103,7 +106,32 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _accept(arguments: list[str]) -> int:
+    parser = argparse.ArgumentParser(
+        prog="critica accept",
+        description="Decide to live with a finding. Later critiques test whether the reason still "
+        "holds, and reopen the finding if it does not.",
+    )
+    parser.add_argument("number", type=int, help="the number of the finding")
+    parser.add_argument("--because", required=True, metavar="REASON", help="why it is acceptable")
+    parser.add_argument("--project", type=Path, default=Path(), metavar="FOLDER",
+                        help="default: the current folder")  # fmt: skip
+    options = parser.parse_args(arguments)
+    if not options.because.strip():
+        parser.error("give a reason, because Critica tests it later")
+    try:
+        issue = accept(options.project.expanduser(), options.number, options.because)
+    except (SourceError, OSError) as error:
+        print(f"critica: {error}", file=sys.stderr)
+        return 1
+    print(f"Accepted {issue.number}. {issue.finding.title}")
+    return 0
+
+
 def main(arguments: list[str] | None = None) -> int:
+    arguments = sys.argv[1:] if arguments is None else arguments
+    if arguments[:1] == ["accept"]:
+        return _accept(arguments[1:])
     options = _parser().parse_args(arguments)
     budget = Budget(options.budget)
     try:
@@ -119,6 +147,7 @@ def main(arguments: list[str] | None = None) -> int:
             since=options.since,
             min_level=options.min_level,
             top=options.top,
+            record=not options.no_record and Path(options.target).expanduser().is_dir(),
         )
         if options.dry_run:
             with open_source(request.target, request.paths, request.since) as source:
@@ -151,9 +180,14 @@ def main(arguments: list[str] | None = None) -> int:
         (options.out / name).write_text(text, encoding="utf-8")
     if critique.findings:
         print(f"\n{to_table(critique, shutil.get_terminal_size().columns)}\n")
-    print(f"{count_findings(len(critique.findings))}, about ${critique.cost_usd:.2f}.")
+    if critique.case_against:
+        print(f"{critique.case_against}\n")
+    found = f"{count_findings(len(critique.findings))}, about ${critique.cost_usd:.2f}."
+    print(f"{found} {progress(critique)}".rstrip())
     print(f"Read it in a browser: {options.out / 'critique.html'}")
     print(f"Or as text: {options.out / 'critique.md'}")
+    if critique.version is not None:
+        print(f"Version {critique.version} is on record in {Path(options.target) / RECORD_FILE}")
     return 0
 
 

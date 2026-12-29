@@ -9,7 +9,6 @@ from __future__ import annotations
 import hashlib
 import os
 import re
-import shutil
 import subprocess
 from collections import Counter
 from collections.abc import Iterator, Sequence
@@ -23,8 +22,11 @@ MAX_FILE_BYTES = 1_000_000
 MAX_LISTED_FILES = 400
 DOCUMENT_SUFFIXES = {".md", ".markdown", ".txt", ".rst", ".adoc"}
 REPORT_FOLDER = "critica-report"
+RECORD_FOLDER = ".critica"
+RECORD_FILE = "CRITICA.md"
 SKIPPED_FOLDERS = {
     ".git", ".hg", ".svn", ".venv", "venv", "node_modules", "__pycache__", REPORT_FOLDER,
+    RECORD_FOLDER,
 }  # fmt: skip
 """Never the author's own work, whatever git says. An earlier report would sway a new one."""
 GENERATED_FOLDERS = SKIPPED_FOLDERS | {
@@ -38,6 +40,14 @@ SECRET_NAMES = (
     "*.tfstate", "*.tfstate.*", "*.tfvars",
 )  # fmt: skip
 SAFE_ENV_ENDINGS = (".example", ".sample", ".template", ".dist")
+KNOWN_SECRETS = re.compile(
+    rb"sk-ant-[\w-]{20,}|sk-(?:proj-)?[A-Za-z0-9_-]{32,}|[sr]k_live_[A-Za-z0-9]{16,}"
+    rb"|gh[pousr]_[A-Za-z0-9]{36,}|github_pat_\w{40,}|glpat-[\w-]{20,}|xox[abprs]-[\w-]{10,}"
+    rb"|\b(?:AKIA|ASIA)[A-Z0-9]{16}\b|AIza[\w-]{35}|npm_[A-Za-z0-9]{36}"
+    rb"|(?<=PRIVATE KEY-----)[A-Za-z0-9+/=\s\\]{60,}(?=-----END)"
+)
+"""Keys with a recognizable shape. They are removed from the copy before a model can see them."""
+SECRET_MARK = b"[a secret was here, removed by Critica]"
 MANIFESTS = {
     "package.json", "pyproject.toml", "requirements.txt", "setup.py", "go.mod", "Cargo.toml",
     "pom.xml", "build.gradle", "build.gradle.kts", "Gemfile", "composer.json", "Dockerfile",
@@ -62,6 +72,8 @@ class ProjectMap:
     """Files that look like secrets. Their names are known but their content is not copied."""
     skipped: list[str] = field(default_factory=list)
     """Files that are binary, too large, or links."""
+    redacted: list[str] = field(default_factory=list)
+    """Files from which keys were removed."""
     chosen: list[str] | None = None
     """The files that findings may be about. None means all of them."""
 
@@ -86,6 +98,11 @@ class ProjectMap:
             parts.append(
                 "Present in the project but withheld from you because the names suggest secrets: "
                 + ", ".join(self.withheld)
+            )
+        if self.redacted:
+            parts.append(
+                "Files that contain what looks like a real key, removed from your copy: "
+                + ", ".join(self.redacted)
             )
         if self.skipped:
             parts.append(f"Not copied (binary, over 1 MB, or a link): {len(self.skipped)} files.")
@@ -158,6 +175,12 @@ def _matches(path: str, wanted: str) -> bool:
     return wanted in ("", ".") or path.startswith(f"{wanted}/") or fnmatchcase(path, wanted)
 
 
+def current_commit(folder: Path) -> str:
+    """The short hash of the commit that is checked out. Empty if there is none."""
+    done = _git(["git", "-C", str(folder), "rev-parse", "--short", "--verify", "--quiet", "HEAD"])
+    return done.stdout.strip() if done.returncode == 0 else ""
+
+
 def _changed_since(ref: str, origin: Path, copy: Path, project: ProjectMap) -> list[str]:
     """Files that differ from where the current branch left `ref`, committed or not.
 
@@ -224,7 +247,12 @@ def _list_files(folder: Path) -> list[str]:
             folders[:] = [name for name in folders if name not in GENERATED_FOLDERS]
             found += [Path(parent, name).relative_to(folder).as_posix() for name in names]
     return sorted(
-        {path for path in found if not SKIPPED_FOLDERS.intersection(PurePosixPath(path).parts[:-1])}
+        {
+            path
+            for path in found
+            if not SKIPPED_FOLDERS.intersection(PurePosixPath(path).parts[:-1])
+            and PurePosixPath(path).name != RECORD_FILE
+        }
     )
 
 
@@ -263,9 +291,16 @@ def _copy(origin: Path, paths: list[str], copy: Path, *, is_document: bool) -> P
             continue
         destination = copy / path
         destination.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(file, destination)
+        hidden = KNOWN_SECRETS.sub(_hide, content)
+        destination.write_bytes(hidden)
+        if hidden != content:
+            project.redacted.append(path)
         project.files[path] = len(content.splitlines())
     return project
+
+
+def _hide(secret: re.Match[bytes]) -> bytes:
+    return SECRET_MARK + b"\n" * secret[0].count(b"\n")  # So that line numbers stay right.
 
 
 def _looks_secret(path: str) -> bool:

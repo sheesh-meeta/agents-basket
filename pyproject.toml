@@ -4,6 +4,8 @@ version = "0.1.0"
 description = "A basket of agents, each solving a different problem"
 readme = "README.md"
 requires-python = ">=3.11"
+license = "MIT"
+license-files = ["LICENSE"]
 dependencies = ["pydantic>=2.8", "claude-agent-sdk>=0.2.205,<0.3", "mcp>=2.4,<3"]
 
 [project.scripts]

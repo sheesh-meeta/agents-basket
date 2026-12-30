@@ -206,3 +206,7 @@ as LangChain Deep Agents, means writing one more class with the same `run` metho
 
     uv run pytest
     uv run ruff check . && uv run ruff format --check .
+
+## License
+
+[MIT](LICENSE)

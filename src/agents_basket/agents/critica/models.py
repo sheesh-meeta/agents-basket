@@ -163,6 +163,26 @@ class Understanding(_Model):
     )
 
 
+class Use(_Model):
+    """Something the project lets people do."""
+
+    what: str = Field(description="What a person or program can do with it, in a few words.")
+    promise: str = Field(
+        description="What the documentation, types, names or tests say happens, in one sentence."
+    )
+    forms: list[str] = Field(
+        description="Every form that is accepted: kinds of input, places where it can be set, and "
+        "ways to change, repeat, remove or stop it."
+    )
+    files: list[str] = Field(
+        description="Paths of the source files that carry it out, the most important first."
+    )
+
+
+class Uses(_Model):
+    uses: list[Use] = Field(description="At most 24, those that matter most first.")
+
+
 class CriticNotes(_Model):
     findings: list[DraftFinding]
 
@@ -273,6 +293,9 @@ class Critique(_Model):
     dropped: list[Dropped] = Field(description="Raised, then rejected.")
     not_examined: list[str] = Field(description="Gaps in this critique, in plain words.")
     scope: list[str] = Field(description="The filters that were used, in plain words.")
+    followed: list[Traced] = Field(
+        default_factory=list, description="What was followed step by step through the code."
+    )
     model: str
     budget_usd: float
     critica_version: str

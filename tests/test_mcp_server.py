@@ -129,7 +129,7 @@ def test_problems_are_explained_to_the_agent(tmp_path):
     nothing, empty, failed = talk(build_server(failing, SAMPLE, record=False), conversation)
     assert "There is no critique 7" in nothing
     assert "leave no category" in empty
-    assert (failed["status"], failed["message"], failed["cost_usd"]) == ("failed", "it broke", 0)
+    assert (failed["status"], failed["message"], failed["cost_usd"]) == ("failed", "it broke", 0.1)
 
 
 @pytest.mark.parametrize("folder", ["/", "home"])

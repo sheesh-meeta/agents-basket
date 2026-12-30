@@ -139,9 +139,11 @@ decide what the agent cannot change:
 
 1. **Map.** Copies the readable files to a temporary folder and lists them. No model is used.
 2. **Understand.** Writes down the objective, the design and the assumptions.
-3. **Criticize.** Four specialists work in parallel, each on two of the eight categories. If there is
-   a record, a fifth task checks the earlier findings again. A specialist that runs out of money gets
-   a short second try, and the report says so.
+3. **Criticize.** Two kinds of critic work in parallel. Four specialists look at the whole project,
+   each on two of the eight categories. Close readers are given the source code itself, about 500
+   lines at a time, and follow every function through the case most likely to break it. If there is a
+   record, another task checks the earlier findings again. A specialist that runs out of money gets a
+   short second try, and the report names any source file that was not fully read.
 4. **Challenge.** A skeptic goes back to the source and tries to disprove each finding. It can lower
    its urgency or confidence, but never raise them.
 5. **Combine.** Joins findings that one change would resolve, compares all of them to decide what to

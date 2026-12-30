@@ -31,7 +31,7 @@ class ClaudeRuntime:
     def options(self, task: ModelTask[T], limit_usd: float) -> ClaudeAgentOptions:
         return ClaudeAgentOptions(
             model=task.model or self.model,
-            effort=self.effort,
+            effort="high" if task.thorough else self.effort,
             system_prompt=task.instructions,
             cwd=task.workspace,
             # Reads inside `cwd` need no approval. "dontAsk" refuses everything else, so

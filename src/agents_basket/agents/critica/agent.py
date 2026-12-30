@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from dataclasses import dataclass
 from importlib.metadata import version
 from pathlib import Path
 
@@ -11,6 +12,7 @@ from . import prompts
 from .evidence import check_evidence
 from .models import (
     Category,
+    CloseNotes,
     Confidence,
     CriticNotes,
     Critique,
@@ -46,12 +48,23 @@ from .report import count_findings
 from .source import Source, SourceError, open_source
 
 UNDERSTAND_SHARE = 0.15
-CRITICIZE_SHARE = 0.55
+CRITICIZE_SHARE = 0.3
+CLOSE_SHARE = 0.3
 COMBINE_SHARE = 0.05
 """Shares of the budget. Challenging gets the rest, plus whatever the earlier steps left over."""
 
 QUICK_SHARE = 0.5
 """How much of what is left a second, short try may use. Challenging needs the other half."""
+
+PART_LINES = 500
+"""How much code one close reading covers. With more, a model starts to skim."""
+LEAST_CLOSE_SHARE = 0.09
+"""A close reading does not start with less of the budget than this, as it could not finish."""
+CLOSE_READERS = 3
+"""How many work at the same time."""
+CLOSE_CATEGORIES = (Category.CORRECTNESS, Category.SECURITY, Category.EFFICIENCY)
+MAX_BATCH = 8
+"""How many findings one skeptic tests."""
 
 MAX_EVIDENCE = 4
 """How much evidence a finding keeps after others were joined to it."""
@@ -134,16 +147,19 @@ class _Critique:
         self._progress("Criticizing: " + ", ".join(name for name, _ in specialists))
         shares = len(specialists) + any(issue.state is not State.FIXED for issue in earlier)
         limit = self.budget_usd * CRITICIZE_SHARE / shares
-        still_open, *notes = await asyncio.gather(
+        still_open, close, *notes = await asyncio.gather(
             self._recheck(earlier, limit),
+            self._read_closely(understanding, brief),
             *(self._criticize(name, wanted, brief, limit) for name, wanted in specialists),
         )
         notes += await self._look_quickly(brief)
-        if all(note is None for note in notes):
+        if close is None and all(note is None for note in notes):
             why = "; ".join(sorted(self.failures)) or "the spending limit was reached"
             raise TaskFailed(f"no critic could finish: {why}")
 
         drafts = [self._with_real_evidence(note.findings) if note else [] for note in notes]
+        close = self._with_real_evidence(close or [])
+        drafts += [close[i : i + MAX_BATCH] for i in range(0, len(close), MAX_BATCH)]
         batches = [batch for batch in drafts if batch]
         self._progress(f"Challenging {count_findings(sum(map(len, batches)))}")
         for_challenges = self.context.budget.remaining_usd - self.budget_usd * COMBINE_SHARE
@@ -290,6 +306,67 @@ class _Critique:
             for specialist in prompts.SPECIALISTS
         ]
         return [(name, wanted) for name, wanted in chosen if wanted]
+
+    async def _read_closely(
+        self, understanding: Understanding | None, brief: str
+    ) -> list[DraftFinding] | None:
+        """Put the source code itself in front of a critic, part by part.
+
+        Left to choose what to open, a model may look at very little. Here the code decides, so
+        every line is seen, or the report says which files were not. None if nothing was read."""
+        wanted = [c for c in CLOSE_CATEGORIES if c in self.request.categories]
+        files = self.source.map.source_files()
+        if not wanted or not files:
+            return None
+        core = understanding.core_files if understanding else []
+        files.sort(key=lambda path: core.index(path) if path in core else len(core))
+        waiting = parts_of(files, self.source)
+        self._progress(f"Reading {len(files)} source files line by line")
+        instructions = prompts.close_instructions(
+            wanted, self.request.strictness, self.request.min_level
+        )
+        least = self.budget_usd * LEAST_CLOSE_SHARE
+        pool = self.budget_usd * CLOSE_SHARE
+        findings: list[DraftFinding] = []
+        unread: dict[str, None] = {}
+        finished = 0
+
+        async def reader() -> None:
+            nonlocal pool, finished
+            while waiting and pool >= least:
+                limit = max(least, pool / len(waiting))
+                part = waiting.pop(0)
+                pool -= limit
+                context = self.context.child(limit)
+                task = ModelTask(
+                    name="read closely",
+                    instructions=instructions,
+                    prompt=prompts.with_code(brief, part.code),
+                    output_type=CloseNotes,
+                    workspace=self.source.folder,
+                    thorough=True,
+                )
+                try:
+                    notes = await context.ask(task, limit)
+                except TaskFailed as error:
+                    unread.update(dict.fromkeys(part.files))
+                    self.failures.add(str(error))
+                    if not error.cost_usd:
+                        return  # The model cannot be used, so more tries would not help.
+                else:
+                    finished += 1
+                    findings.extend(f for f in notes.findings if f.category in wanted)
+                pool += limit - context.budget.spent_usd
+
+        await asyncio.gather(*(reader() for _ in range(CLOSE_READERS)))
+        unread.update(dict.fromkeys(path for part in waiting for path in part.files))
+        if unread:
+            some = ", ".join(list(unread)[:5]) + (", ..." if len(unread) > 5 else "")
+            self.not_examined.append(
+                f"{len(unread)} of {len(files)} source files were not fully read line by line: "
+                f"{some}. Raise the budget, or choose files with --path."
+            )
+        return findings if finished else None
 
     async def _look_quickly(self, brief: str) -> list[CriticNotes | None]:
         """A short second try for critics that ran out of money, whose work would else be lost."""
@@ -448,6 +525,44 @@ class _Critique:
                 continue
             self.left_out.append(Dropped(title=finding.title, reason=reason))
         return kept
+
+
+@dataclass(frozen=True)
+class Part:
+    files: list[str]
+    code: str
+
+
+def parts_of(files: list[str], source: Source) -> list[Part]:
+    """The files with line numbers, in parts that are short enough to read with care."""
+    parts: list[Part] = []
+    names: list[str] = []
+    blocks: list[str] = []
+    room = PART_LINES
+
+    def close() -> None:
+        nonlocal room
+        if blocks:
+            parts.append(Part(list(names), "\n\n".join(blocks)))
+        names.clear()
+        blocks.clear()
+        room = PART_LINES
+
+    for path in files:
+        text = (source.folder / path).read_text(encoding="utf-8", errors="replace")
+        lines = text.splitlines()
+        if len(lines) > room:
+            close()
+        for start in range(0, len(lines), PART_LINES):
+            piece = lines[start : start + PART_LINES]
+            if len(piece) > room:
+                close()
+            numbered = "\n".join(f"{n}\t{line}" for n, line in enumerate(piece, start + 1))
+            names.append(path)
+            blocks.append(f"=== {path}, from line {start + 1} ===\n{numbered}")
+            room -= len(piece)
+    close()
+    return parts
 
 
 def rank(findings: list[Finding]) -> list[Finding]:

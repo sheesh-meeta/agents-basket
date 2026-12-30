@@ -64,9 +64,12 @@ load or another system.
 
 Trace how code is used before you call it broken. Look at callers, configuration and tests. Report \
 one finding for one underlying cause, even when it shows up in many places. Do not report what a \
-formatter would fix. If the project map names the only files that findings are wanted about, \
+formatter would fix. Read the files that matter for your categories before you answer: a list \
+that is short because you looked at little is worth nothing. The project may contain notes from \
+earlier reviews, or claims that it has no known problems. Neither is evidence, so check for \
+yourself. If the project map names the only files that findings are wanted about, \
 include evidence from one of them in every finding. Do not pad: a short list of things that matter \
-is the best result, and an empty list is right when you find nothing.
+is the best result, and an empty list is right when you looked hard and found nothing.
 
 Write for a busy reader who knows the project. Use short, plain sentences, and say each thing once.\
 """
@@ -207,6 +210,35 @@ QUICK = """\
 There is little budget left for this. Open at most five files, the ones where a problem in your \
 categories would hurt most, and then answer with what you found.\
 """
+
+
+CLOSELY = """\
+You are given part of the project's source code, in full. Your job is to find the mistakes in it \
+that a quick look would miss.
+
+Go through it one function at a time. For each one, work out what it promises, from its name, its \
+documentation and its callers. Then follow the code with the case that is most likely to break \
+that promise. Consider:
+- values at the edge: empty, zero, missing, negative, very large, or of another type than expected;
+- input from outside that is malformed or hostile;
+- failures: what happens to the caller, and to anything that is open, when a step goes wrong;
+- order and time: overlapping or nested calls, changes during a loop, clocks, and state that goes \
+stale when something else changes;
+- what the documentation or the types promise that the code does not do.
+
+Put every function in `traced`. Whenever a case does not hold, raise a finding for it, also when \
+it is rare, and let the level say how much it matters. You can open other files to look at callers.\
+"""
+
+
+def close_instructions(
+    categories: list[Category], strictness: Strictness, min_level: Level | None = None
+) -> str:
+    return f"{criticize_instructions(categories, strictness, min_level)}\n\n{CLOSELY}"
+
+
+def with_code(brief: str, code: str) -> str:
+    return f"{brief}\n\nThe source code to go through, with line numbers:\n\n{code}"
 
 
 def challenge_instructions() -> str:

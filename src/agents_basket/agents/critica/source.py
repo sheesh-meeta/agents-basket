@@ -39,6 +39,16 @@ SECRET_NAMES = (
     ".npmrc", ".pypirc", ".netrc", ".htpasswd", "credentials.json", "service-account*.json",
     "*.tfstate", "*.tfstate.*", "*.tfvars",
 )  # fmt: skip
+CODE_SUFFIXES = {
+    ".c", ".cc", ".cjs", ".cpp", ".cs", ".dart", ".ex", ".exs", ".go", ".h", ".hpp", ".java", ".js",
+    ".jsx", ".kt", ".lua", ".mjs", ".php", ".pl", ".py", ".r", ".rb", ".rs", ".scala", ".sh",
+    ".sql", ".svelte", ".swift", ".ts", ".tsx", ".vue",
+}  # fmt: skip
+SIDE_FOLDERS = {
+    "benchmark", "benchmarks", "bench", "demo", "docs", "example", "examples", "fixtures",
+    "third_party", "vendor",
+}  # fmt: skip
+"""Code in these is not what the project runs on."""
 SAFE_ENV_ENDINGS = (".example", ".sample", ".template", ".dist")
 KNOWN_SECRETS = re.compile(
     rb"sk-ant-[\w-]{20,}|sk-(?:proj-)?[A-Za-z0-9_-]{32,}|[sr]k_live_[A-Za-z0-9]{16,}"
@@ -76,6 +86,19 @@ class ProjectMap:
     """Files from which keys were removed."""
     chosen: list[str] | None = None
     """The files that findings may be about. None means all of them."""
+
+    def source_files(self) -> list[str]:
+        """The project's own code, without tests, examples, type stubs and generated files."""
+        wanted = self.files if self.chosen is None else self.chosen
+        return [
+            path
+            for path in sorted(wanted)
+            if PurePosixPath(path).suffix.lower() in CODE_SUFFIXES
+            and self.files[path]
+            and not _is_test(path)
+            and not SIDE_FOLDERS.intersection(PurePosixPath(path.lower()).parts[:-1])
+            and not path.endswith((".d.ts", ".min.js"))
+        ]
 
     def describe(self) -> str:
         if self.is_document:

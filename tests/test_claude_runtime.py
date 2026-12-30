@@ -7,6 +7,7 @@ import asyncio
 import json
 import os
 import threading
+from dataclasses import replace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
@@ -143,3 +144,10 @@ def test_reaching_the_spending_limit_is_reported_with_its_cost(tmp_path, ask):
     with pytest.raises(TaskFailed, match="spending limit") as failure:
         ask(tmp_path, script, limit_usd=0.001)
     assert failure.value.cost_usd > 0
+
+
+def test_a_thorough_task_makes_the_model_think_longer(tmp_path):
+    task = ModelTask("test", "Answer.", "Go.", Answer, tmp_path)
+    runtime = ClaudeRuntime("claude-haiku-5-5")
+    assert runtime.options(task, 1.0).effort == "medium"
+    assert runtime.options(replace(task, thorough=True), 1.0).effort == "high"

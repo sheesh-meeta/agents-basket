@@ -27,6 +27,8 @@ class ModelTask(Generic[T]):
     """The only folder the model may read. Runtimes must not let it write or run anything."""
     model: str | None = None
     """A model for this task alone. None means the runtime's own."""
+    thorough: bool = False
+    """Whether the model should think longer than usual."""
 
 
 @dataclass(frozen=True)

@@ -8,6 +8,7 @@ from pydantic import ValidationError
 from agents_basket.agents.critica import Category, Critica, CritiqueRequest, Level
 from agents_basket.agents.critica.evidence import find_quote
 from agents_basket.agents.critica.models import (
+    CloseNotes,
     CriticNotes,
     Critique,
     DraftFinding,
@@ -56,6 +57,7 @@ class ScriptedRuntime:
         empty = {
             Understanding: READING,
             CriticNotes: CriticNotes(findings=[]),
+            CloseNotes: CloseNotes(traced=[], findings=[]),
             SkepticNotes: SkepticNotes(verdicts=[]),
             Overlaps: Overlaps(groups=[], order=[], case_against=""),
             Rechecks: Rechecks(answers=[]),
@@ -113,8 +115,8 @@ def test_findings_are_checked_challenged_and_ranked():
     assert critique.findings[1].evidence[0].line == 37
     assert {d.title for d in critique.dropped} == {"Invented", "Wrong", "A guess"}
     assert critique.objective_was_inferred
-    # One reading, four critics, one skeptic and one search for overlaps.
-    assert critique.cost_usd == pytest.approx(0.7)
+    # One reading, four critics, one close reader, one skeptic and one search for overlaps.
+    assert critique.cost_usd == pytest.approx(0.8)
 
 
 def test_a_failed_critic_is_reported_as_a_gap():
@@ -127,7 +129,7 @@ def test_a_failed_critic_is_reported_as_a_gap():
     assert [f.challenged for f in critique.findings] == [False]
     assert "Project structure and Correctness and syntax: it ran out." in critique.not_examined
     assert any("not challenged" in gap for gap in critique.not_examined)
-    assert critique.cost_usd == pytest.approx(0.7)
+    assert critique.cost_usd == pytest.approx(0.8)
     assert "Gaps in this critique:" in to_markdown(critique)
 
 
@@ -136,6 +138,7 @@ def test_no_critique_is_better_than_an_empty_one():
         f"criticize_{name}": TaskFailed("no model")
         for name in ("purpose_and_design", "code", "risk_and_cost", "upkeep")
     }
+    failures["read_closely"] = TaskFailed("no model")
     with pytest.raises(TaskFailed, match="no critic could finish"):
         criticize(ScriptedRuntime(**failures))
 
@@ -145,7 +148,7 @@ def test_focus_limits_the_critics_and_their_categories():
     runtime = ScriptedRuntime(criticize_risk_and_cost=notes(draft("Open", line=1), outside))
     critique = criticize(runtime, focus=[Category.SECURITY])
     assert [task.name for task, _ in runtime.tasks] == [
-        "understand", "criticize risk and cost", "challenge",
+        "understand", "criticize risk and cost", "read closely", "challenge",
     ]  # fmt: skip
     assert [f.title for f in critique.findings] == ["Open"]
 
@@ -158,8 +161,8 @@ def test_limits_add_up_to_no_more_than_the_budget():
     )
     criticize(runtime, budget=2.0)
     limits = [limit for _, limit in runtime.tasks]
-    assert sum(limits[:5]) <= 2.0
-    challenges, combine = limits[5:7], limits[7]
+    assert sum(limits[:6]) <= 2.0
+    challenges, combine = limits[6:8], limits[8]
     assert sum(challenges) == pytest.approx(2.0 * 0.95)
     assert combine <= 2.0
 
@@ -297,7 +300,7 @@ def test_a_parent_agent_can_run_the_critic():
     context = RunContext(runtime, Budget(5))
     plan = asyncio.run(Fixer().run(CritiqueRequest(target=str(SAMPLE), record=False), context))
     assert plan == "Change it."
-    assert context.budget.spent_usd == pytest.approx(0.6)
+    assert context.budget.spent_usd == pytest.approx(0.7)
     assert max(limit for _, limit in runtime.tasks) <= 2
 
 
@@ -393,7 +396,7 @@ def test_the_terminal_table_fits_the_window():
 def test_the_run_is_recorded():
     critique = criticize(ScriptedRuntime(), budget=3.0)
     assert (critique.model, critique.budget_usd) == ("scripted", 3.0)
-    assert critique.cost_usd == pytest.approx(0.5)
+    assert critique.cost_usd == pytest.approx(0.6)
     assert "with scripted." in to_markdown(critique)
     # What it cost is for whoever ran it, not for the readers of the report.
     assert "$" not in to_markdown(critique)
@@ -478,3 +481,74 @@ def test_an_answer_in_the_wrong_form_gets_one_more_try():
     assert criticize(runtime).not_examined == [
         "The critics worked without an overview: it was garbled."
     ]
+
+
+def big_project(folder, files=6, lines=400):
+    for n in range(files):
+        (folder / f"m{n}.py").write_text("\n".join(f"x{i} = {n}" for i in range(1, lines + 1)))
+    (folder / "tests").mkdir()
+    (folder / "tests" / "test_m.py").write_text("skip_me = 1")
+    (folder / "README.md").write_text("skip_me too")
+    return str(folder)
+
+
+def close_tasks(runtime):
+    return [(task, limit) for task, limit in runtime.tasks if task.name == "read closely"]
+
+
+def test_every_source_line_is_put_in_front_of_a_critic(tmp_path):
+    target = big_project(tmp_path)
+    (tmp_path / "long.py").write_text("\n".join(f"y{i} = 0" for i in range(1, 1201)))
+    runtime = ScriptedRuntime(cost=0.0)
+    critique = criticize(runtime, target=target)
+    tasks = close_tasks(runtime)
+    code = "\n".join(t.prompt.split("with line numbers:")[1] for t, _ in tasks)
+    assert all(f"\n{i}\ty{i} = 0" in code for i in range(1, 1201))
+    assert all(f"\n{i}\tx{i} = {n}" in code for n in range(6) for i in range(1, 401))
+    assert "skip_me" not in code
+    assert all(task.thorough for task, _ in tasks)
+    assert critique.not_examined == []
+
+
+def test_what_close_reading_finds_is_checked_like_the_rest():
+    found = [
+        draft("Real", Category.CORRECTNESS),
+        draft("Invented", Category.CORRECTNESS, text="not in the file"),
+        draft("Not asked for", Category.TESTS),
+    ]
+    runtime = ScriptedRuntime(read_closely=CloseNotes(traced=[], findings=found))
+    critique = criticize(runtime)
+    assert [f.title for f in critique.findings] == ["Real"]
+    assert [d.title for d in critique.dropped] == ["Invented"]
+    assert "challenge" in [task.name for task, _ in runtime.tasks]
+
+
+def test_code_that_the_budget_does_not_reach_is_named(tmp_path):
+    class Runtime(ScriptedRuntime):
+        async def run(self, task, limit_usd):
+            reply = await super().run(task, limit_usd)
+            return Reply(reply.output, limit_usd if task.name == "read closely" else 0.0)
+
+    reading = READING.model_copy(update={"core_files": ["m5.py"]})
+    runtime = Runtime(understand=reading)
+    critique = criticize(runtime, budget=1.0, target=big_project(tmp_path))
+    tasks = close_tasks(runtime)
+    assert "=== m5.py" in tasks[0][0].prompt
+    assert sum(limit for _, limit in tasks) <= 0.3
+    [gap] = critique.not_examined
+    assert gap.startswith("3 of 6 source files were not fully read line by line: m2.py, m3.py, m4")
+
+
+def test_money_that_close_reading_saves_goes_to_the_next_part(tmp_path):
+    runtime = ScriptedRuntime(cost=0.01)
+    critique = criticize(runtime, budget=1.0, target=big_project(tmp_path, files=12))
+    assert len(close_tasks(runtime)) == 12
+    assert critique.not_examined == []
+
+
+def test_documents_and_other_categories_need_no_close_reading(tmp_path):
+    (tmp_path / "plan.md").write_text("# Plan")
+    for request in ({"target": str(tmp_path / "plan.md")}, {"focus": [Category.TESTS]}):
+        runtime = ScriptedRuntime()
+        criticize(runtime, record=False, **request)
+        assert not close_tasks(runtime)

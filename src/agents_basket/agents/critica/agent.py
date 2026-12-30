@@ -245,7 +245,7 @@ class _Critique:
         return self.context.budget.spent_usd - self.spent_before
 
     def _progress(self, message: str) -> None:
-        self.context.progress(f"{message} (${self._spent():.2f} spent so far).")
+        self.context.progress(f"{message}.")
 
     def _scope(self) -> list[str]:
         """The filters in use, so that a partial critique never looks like a full one."""

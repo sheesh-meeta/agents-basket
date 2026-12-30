@@ -121,9 +121,13 @@ one, go to the source. Take neither the finding's word nor the author's.
 supports at the project's present stage, which can be higher or lower than before.
 - fixed: it is resolved. Quote the code that resolves it. If the fix was to remove code, say so in \
 the note and give no evidence.
-- reason_holds: only for a finding marked as accepted. Its author chose to live with it for the \
-reason given, and that reason is still true. If the reason is no longer true, answer still_there, \
-quote what shows that it is no longer true, and explain it in the note.
+
+A finding with `accepted_because` is one that its author chose to live with. That choice is \
+theirs, so do not argue that the reason is weak or that the problem is serious. Check only whether \
+what the reason says is still true, and answer with one of these, or with fixed:
+- reason_holds: nothing in the project contradicts it. This is also the answer when you cannot tell.
+- reason_fails: the project now shows that it is untrue. Quote what shows that, not the problem \
+itself, and explain it in the note.
 
 Answer for every finding. Do not add new ones.\
 """

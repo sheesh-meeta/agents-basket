@@ -66,12 +66,13 @@ class ClaudeRuntime:
         cost = result.total_cost_usd or 0.0
         if result.is_error or result.structured_output is None:
             limited = result.subtype == "error_max_budget_usd"
-            raise TaskFailed(_reason(result), cost, out_of_budget=limited)
+            garbled = result.subtype == "error_max_structured_output_retries"
+            raise TaskFailed(_reason(result), cost, out_of_budget=limited, wrong_format=garbled)
         try:
             return Reply(task.output_type.model_validate(result.structured_output), cost)
         except ValidationError as error:
             raise TaskFailed(
-                f"the answer did not match the expected format: {error}", cost
+                f"the answer did not match the expected format: {error}", cost, wrong_format=True
             ) from error
 
 

@@ -38,10 +38,18 @@ class Reply(Generic[T]):
 class TaskFailed(Exception):
     """A task gave no usable answer. It may still have cost money."""
 
-    def __init__(self, message: str, cost_usd: float = 0.0, *, out_of_budget: bool = False) -> None:
+    def __init__(
+        self,
+        message: str,
+        cost_usd: float = 0.0,
+        *,
+        out_of_budget: bool = False,
+        wrong_format: bool = False,
+    ) -> None:
         super().__init__(message)
         self.cost_usd = cost_usd
         self.out_of_budget = out_of_budget
+        self.wrong_format = wrong_format
 
 
 class ModelRuntime(Protocol):

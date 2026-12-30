@@ -393,7 +393,10 @@ def test_the_terminal_table_fits_the_window():
 def test_the_run_is_recorded():
     critique = criticize(ScriptedRuntime(), budget=3.0)
     assert (critique.model, critique.budget_usd) == ("scripted", 3.0)
-    assert "with scripted. Cost: about $0.50 of a $3.00 limit." in to_markdown(critique)
+    assert critique.cost_usd == pytest.approx(0.5)
+    assert "with scripted." in to_markdown(critique)
+    # What it cost is for whoever ran it, not for the readers of the report.
+    assert "$" not in to_markdown(critique)
 
 
 def test_a_critique_goes_on_without_an_overview():
@@ -452,3 +455,26 @@ def test_another_model_can_judge():
     assert {t.name: t.model for t, _ in runtime.tasks}["challenge"] == "other"
     assert {t.model for t, _ in runtime.tasks if t.name != "challenge"} == {None}
     assert critique.model == "scripted, judged by other"
+
+
+def test_an_answer_in_the_wrong_form_gets_one_more_try():
+    class Runtime(ScriptedRuntime):
+        failures = 1
+
+        async def run(self, task, limit_usd):
+            if task.name == "understand" and self.failures:
+                self.failures -= 1
+                self.tasks.append((task, limit_usd))
+                raise TaskFailed("it was garbled", cost_usd=0.1, wrong_format=True)
+            return await super().run(task, limit_usd)
+
+    runtime = Runtime()
+    assert criticize(runtime).not_examined == []
+    tries = [limit for task, limit in runtime.tasks if task.name == "understand"]
+    assert tries == pytest.approx([0.75, 0.65])
+
+    runtime = Runtime()
+    runtime.failures = 2
+    assert criticize(runtime).not_examined == [
+        "The critics worked without an overview: it was garbled."
+    ]

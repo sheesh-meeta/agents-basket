@@ -87,8 +87,8 @@ to leave the project untouched.
 
       uv run critica accept 4 --because "Only one clinic uses this" --project path/to/project
 
-  Later runs check whether the reason still holds. If the code shows that it does not, the finding
-  comes back and says so.
+  The choice is yours, so Critica does not argue with it. Later runs only check whether the reason is
+  still true. If the project shows that it is not, the finding comes back and says so.
 - **Urgency follows the project.** Give the `--stage` and levels are judged again for it, so what was
   optional in a prototype can become "fix now" in production.
 
@@ -172,15 +172,17 @@ sent.
     uv run critica evals/critica/sample_project --no-record
     uv run python evals/critica/score.py critica-report/critique.json
 
-The first runs, on 28 December 2026, one per model:
+Runs in December 2026, one each:
 
 | Model | Cost | Planted flaws caught |
 | --- | --- | --- |
-| `claude-haiku-5-5` | $0.04 | 7 of 7 |
-| `claude-sonnet-5-6` | $0.46 | 6 of 7 |
+| `claude-haiku-5-5`, latest | $0.03 | 6 of 7, no false alarms |
+| `claude-haiku-5-5`, first version | $0.04 | 7 of 7 |
+| `claude-sonnet-5-6`, first version | $0.46 | 6 of 7 |
 
-Sonnet explained consequences in more depth and ran before the combining step existed. Haiku made
-one wrong claim, about database locks. The sample is tiny, so expect larger projects to cost more
+The latest run saw the slow query that it missed only as unused code, which it also is. Sonnet
+explained consequences in more depth and ran before the combining step existed. The first Haiku
+run made one wrong claim, about database locks. The sample is tiny, so expect larger projects to cost more
 and to be harder. For an important decision, use `--model claude-sonnet-5-6 --budget 3`.
 
 On a real project of about 7,800 lines, `claude-opus-5-6` cost $3.93 and raised 22 findings. The

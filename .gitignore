@@ -6,3 +6,4 @@ dist/
 *-report/
 report-*/
 .env
+.DS_Store

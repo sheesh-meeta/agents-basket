@@ -33,7 +33,18 @@ class RunContext:
         return RunContext(self.runtime, self.budget.child(limit_usd), self.progress)
 
     async def ask(self, task: ModelTask[T], limit_usd: float) -> T:
-        """Run a model task and charge its cost to the budget, also when it fails."""
+        """Run a model task and charge its cost to the budget, also when it fails.
+
+        An answer in the wrong form is usually bad luck, so that gets one more try."""
+        try:
+            return await self._ask_once(task, limit_usd)
+        except TaskFailed as error:
+            left = limit_usd - error.cost_usd
+            if not error.wrong_format or min(left, self.budget.remaining_usd) <= 0:
+                raise
+        return await self._ask_once(task, left)
+
+    async def _ask_once(self, task: ModelTask[T], limit_usd: float) -> T:
         limit = min(limit_usd, self.budget.remaining_usd)
         if limit <= 0:
             raise TaskFailed("the spending limit was reached before it could start")

@@ -218,7 +218,7 @@ def settle(issue: Issue, answer: Recheck | None, source: Source, version: int) -
         issue.state, issue.code_was_removed = State.FIXED, all_gone
         return _noted(issue, version, answer.note)
     if issue.state is State.ACCEPTED:
-        if answer.result is RecheckResult.REASON_HOLDS or not shown:
+        if answer.result is not RecheckResult.REASON_FAILS or not shown:
             return ""
         issue.state = State.OPEN
         _refresh(issue, answer, shown)

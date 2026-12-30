@@ -199,6 +199,7 @@ class RecheckResult(StrEnum):
     STILL_THERE = "still_there"
     FIXED = "fixed"
     REASON_HOLDS = "reason_holds"
+    REASON_FAILS = "reason_fails"
 
 
 class Recheck(_Model):

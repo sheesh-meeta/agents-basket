@@ -100,10 +100,7 @@ def progress(critique: Critique) -> str:
 
 
 def closing_notes(critique: Critique) -> list[str]:
-    notes = [
-        f"Made by Critica {critique.critica_version} with {critique.model}. "
-        f"Cost: about ${critique.cost_usd:.2f} of a ${critique.budget_usd:.2f} limit."
-    ]
+    notes = [f"Made by Critica {critique.critica_version} with {critique.model}."]
     hidden = []
     if critique.left_out:
         hidden.append(f"{len(critique.left_out)} left out by your filters")

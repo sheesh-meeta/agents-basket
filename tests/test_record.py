@@ -96,12 +96,15 @@ def test_a_reason_is_tested_again_and_fails_only_with_proof(project):
     assert held.findings == []
     assert [item.note for item in held.accepted] == ["Only one clinic uses it."]
 
-    run(project, answers=[answer(1, "still_there", note="There are more now.")])
+    proof = ("clinic/app.py", "import")
+    run(project, answers=[answer(1, "reason_fails", note="There are more now.")])
+    assert states(project) == {1: State.ACCEPTED}
+    # That the problem is serious does not overrule the author.
+    run(project, answers=[answer(1, "still_there", Level.FIX_NOW, proof)])
     assert states(project) == {1: State.ACCEPTED}
 
-    proof = ("clinic/app.py", "import")
     broken, _ = run(
-        project, answers=[answer(1, "still_there", Level.FIX_NOW, proof, note="Two clinics now.")]
+        project, answers=[answer(1, "reason_fails", Level.FIX_NOW, proof, note="Two clinics now.")]
     )
     assert broken.findings[0].note == (
         'You accepted this because "Only one clinic uses it.". Two clinics now.'

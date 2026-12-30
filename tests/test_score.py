@@ -28,6 +28,17 @@ def test_answer_key_points_at_the_flaw(place):
     assert LANDMARKS[place["name"]] in "\n".join(lines[first - 1 : last])
 
 
+@pytest.mark.parametrize(
+    "file", sorted((FOLDER / "real_projects").glob("*.json")), ids=lambda f: f.stem
+)
+def test_known_bugs_can_be_scored(file):
+    key = json.loads(file.read_text())
+    assert len(key["commit"]) == 40
+    for bug in key["planted"]:
+        assert bug["words"] and bug["fix"].startswith(key["repository"])
+        assert all(first <= last for first, last in bug["places"].values())
+
+
 def test_scoring():
     from test_critica import ScriptedRuntime, criticize, draft, notes
 

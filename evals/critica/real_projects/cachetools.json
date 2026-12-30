@@ -1,0 +1,120 @@
+{
+  "repository": "https://github.com/tkem/cachetools",
+  "commit": "36d4e87f3fd6ec557323e150dcb40123312f2730",
+  "planted": [
+    {
+      "name": "A recursive call deadlocks when a condition is used",
+      "fix": "https://github.com/tkem/cachetools/commit/77ae12c",
+      "places": {
+        "src/cachetools/_cached.py": [
+          20,
+          48
+        ],
+        "src/cachetools/_cachedmethod.py": [
+          60,
+          225
+        ]
+      },
+      "words": [
+        "recurs",
+        "deadlock",
+        "reentran",
+        "re-entran"
+      ],
+      "level_at_most": 2
+    },
+    {
+      "name": "TTLCache keeps expired items after the timer goes backwards",
+      "fix": "https://github.com/tkem/cachetools/issues/489",
+      "places": {
+        "src/cachetools/__init__.py": [
+          496,
+          565
+        ]
+      },
+      "words": [
+        "backward",
+        "monotonic"
+      ],
+      "level_at_most": 4
+    },
+    {
+      "name": "Updating a timed cache while iterating skips or repeats keys",
+      "fix": "https://github.com/tkem/cachetools/issues/482",
+      "places": {
+        "src/cachetools/__init__.py": [
+          519,
+          528
+        ]
+      },
+      "words": [
+        "iterat"
+      ],
+      "level_at_most": 3
+    },
+    {
+      "name": "copy.copy() of a cache shares its storage with the original",
+      "fix": "https://github.com/tkem/cachetools/issues/473",
+      "places": {
+        "src/cachetools/__init__.py": [
+          45,
+          170
+        ]
+      },
+      "words": [
+        "copy"
+      ],
+      "level_at_most": 4
+    },
+    {
+      "name": "Deep-copying or pickling a large LFUCache overflows the stack",
+      "fix": "https://github.com/tkem/cachetools/issues/474",
+      "places": {
+        "src/cachetools/__init__.py": [
+          203,
+          285
+        ]
+      },
+      "words": [
+        "pickl",
+        "deepcopy",
+        "deep-copy",
+        "deep copy",
+        "recursion"
+      ],
+      "level_at_most": 4
+    },
+    {
+      "name": "A cached method called on the class rejects self as a keyword",
+      "fix": "https://github.com/tkem/cachetools/commit/b34643f",
+      "places": {
+        "src/cachetools/_descriptor.py": [
+          110,
+          122
+        ]
+      },
+      "words": [
+        "keyword",
+        "kwarg"
+      ],
+      "level_at_most": 4
+    },
+    {
+      "name": "A cached class method cannot take an argument named self",
+      "fix": "https://github.com/tkem/cachetools/issues/451",
+      "places": {
+        "src/cachetools/_descriptor.py": [
+          134,
+          136
+        ]
+      },
+      "words": [
+        "keyword",
+        "kwarg",
+        "self"
+      ],
+      "level_at_most": 4
+    }
+  ],
+  "decoys": []
+}

@@ -4,6 +4,8 @@ Run Critica on `evals/critica/sample_project`, then:
 
     uv run python evals/critica/score.py critica-report/critique.json
 
+For another project, add its list of known bugs, such as `evals/critica/real_projects/koa.json`.
+
 A finding counts as catching a flaw when its evidence points at the flaw's lines and its text uses
 one of the flaw's words. An order is only called wrong when one flaw is clearly more urgent.
 A finding that only shares the lines is listed for you to judge. This is a
@@ -70,7 +72,8 @@ def score(critique: Critique, expected: dict) -> dict[str, list[str]]:
 
 def main() -> None:
     critique = Critique.model_validate_json(Path(sys.argv[1]).read_text(encoding="utf-8"))
-    expected = json.loads(Path(__file__).with_name("expected.json").read_text(encoding="utf-8"))
+    known = Path(sys.argv[2]) if len(sys.argv) > 2 else Path(__file__).with_name("expected.json")
+    expected = json.loads(known.read_text(encoding="utf-8"))
     for heading, items in score(critique, expected).items():
         print(f"{heading}: {len(items)}")
         for item in items:

@@ -141,9 +141,10 @@ decide what the agent cannot change:
 2. **Understand.** Writes down the objective, the design and the assumptions.
 3. **Criticize.** Two kinds of critic work in parallel. Four specialists look at the whole project,
    each on two of the eight categories. Close readers are given the source code itself, about 500
-   lines at a time, and follow every function through the case most likely to break it. If there is a
-   record, another task checks the earlier findings again. A specialist that runs out of money gets a
-   short second try, and the report names any source file that was not fully read.
+   lines at a time, and follow every function through the case most likely to break it. If there is
+   money left, they read it again, this time following outside input and open resources. If there is
+   a record, another task checks the earlier findings again. A specialist that runs out of money gets
+   a short second try, and the report names any source file that was not fully read.
 4. **Challenge.** A skeptic goes back to the source and tries to disprove each finding. It can lower
    its urgency or confidence, but never raise them.
 5. **Combine.** Joins findings that one change would resolve, compares all of them to decide what to
@@ -189,6 +190,10 @@ and to be harder. For an important decision, use `--model claude-sonnet-5-6 --bu
 
 On a real project of about 7,800 lines, `claude-opus-5-6` cost $3.93 and raised 22 findings. The
 first four were tried in a browser or a test, and all four were real.
+
+A fairer test is an old version of a real library, with bugs that its authors fixed later. On one of
+about 2,900 lines, Haiku found 9 of 24 such bugs for $0.21, before the second reading was added. At
+least 3 of its 30 findings were wrong. Use Critica alongside tests and a human review, not instead.
 
 ## Add an agent
 

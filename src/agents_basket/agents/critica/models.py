@@ -168,15 +168,15 @@ class CriticNotes(_Model):
 
 
 class Traced(_Model):
-    """A function that was followed step by step."""
+    """A function, value or resource that was followed step by step."""
 
-    function: str
+    what: str = Field(description="Its name in the code.")
     case: str = Field(description="The input or state most likely to break it, in a few words.")
     holds: bool = Field(description="Whether the code handles that case correctly.")
 
 
 class CloseNotes(_Model):
-    traced: list[Traced] = Field(description="Every function or method in the code you were given.")
+    traced: list[Traced] = Field(description="All that you were asked to follow.")
     findings: list[DraftFinding] = Field(description="Include each problem that tracing showed.")
 
 

@@ -313,18 +313,17 @@ class _Critique:
         """Put the source code itself in front of a critic, part by part.
 
         Left to choose what to open, a model may look at very little. Here the code decides, so
-        every line is seen, or the report says which files were not. None if nothing was read."""
+        every line is seen, or the report says which files were not. With money left, a second
+        reading follows values and resources instead of functions. None if nothing was read."""
         wanted = [c for c in CLOSE_CATEGORIES if c in self.request.categories]
         files = self.source.map.source_files()
         if not wanted or not files:
             return None
         core = understanding.core_files if understanding else []
         files.sort(key=lambda path: core.index(path) if path in core else len(core))
-        waiting = parts_of(files, self.source)
+        parts = parts_of(files, self.source)
+        waiting = [(part, again) for again in (False, True) for part in parts]
         self._progress(f"Reading {len(files)} source files line by line")
-        instructions = prompts.close_instructions(
-            wanted, self.request.strictness, self.request.min_level
-        )
         least = self.budget_usd * LEAST_CLOSE_SHARE
         pool = self.budget_usd * CLOSE_SHARE
         findings: list[DraftFinding] = []
@@ -335,12 +334,14 @@ class _Critique:
             nonlocal pool, finished
             while waiting and pool >= least:
                 limit = max(least, pool / len(waiting))
-                part = waiting.pop(0)
+                part, again = waiting.pop(0)
                 pool -= limit
                 context = self.context.child(limit)
                 task = ModelTask(
-                    name="read closely",
-                    instructions=instructions,
+                    name="read again" if again else "read closely",
+                    instructions=prompts.close_instructions(
+                        wanted, self.request.strictness, self.request.min_level, again
+                    ),
                     prompt=prompts.with_code(brief, part.code),
                     output_type=CloseNotes,
                     workspace=self.source.folder,
@@ -349,7 +350,8 @@ class _Critique:
                 try:
                     notes = await context.ask(task, limit)
                 except TaskFailed as error:
-                    unread.update(dict.fromkeys(part.files))
+                    if not again:
+                        unread.update(dict.fromkeys(part.files))
                     self.failures.add(str(error))
                     if not error.cost_usd:
                         return  # The model cannot be used, so more tries would not help.
@@ -359,7 +361,9 @@ class _Critique:
                 pool += limit - context.budget.spent_usd
 
         await asyncio.gather(*(reader() for _ in range(CLOSE_READERS)))
-        unread.update(dict.fromkeys(path for part in waiting for path in part.files))
+        unread.update(
+            dict.fromkeys(path for part, again in waiting if not again for path in part.files)
+        )
         if unread:
             some = ", ".join(list(unread)[:5]) + (", ..." if len(unread) > 5 else "")
             self.not_examined.append(

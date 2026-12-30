@@ -50,6 +50,9 @@ CRITICIZE_SHARE = 0.55
 COMBINE_SHARE = 0.05
 """Shares of the budget. Challenging gets the rest, plus whatever the earlier steps left over."""
 
+QUICK_SHARE = 0.5
+"""How much of what is left a second, short try may use. Challenging needs the other half."""
+
 MAX_EVIDENCE = 4
 """How much evidence a finding keeps after others were joined to it."""
 
@@ -57,6 +60,11 @@ MAX_EVIDENCE = 4
 class Critica:
     name = "critica"
     description = "Criticizes a software project or design and ranks what to improve first."
+
+    def __init__(self, judge_model: str | None = None) -> None:
+        """`judge_model` tests the findings. A different one from the critics' has other blind
+        spots. None means the same model."""
+        self.judge_model = judge_model
 
     async def run(self, request: CritiqueRequest, context: RunContext) -> Critique:
         folder = Path(request.target).expanduser()
@@ -67,7 +75,7 @@ class Critica:
         # Cloning and copying can be slow, and other work may share this event loop.
         source = await asyncio.to_thread(opening.__enter__)
         try:
-            critique = await _Critique(request, context, source, record).run()
+            critique = await _Critique(request, context, source, record, self.judge_model).run()
         finally:
             opening.__exit__(None, None, None)
         if record is not None:
@@ -93,6 +101,7 @@ class _Critique:
         context: RunContext,
         source: Source,
         record: Record | None = None,
+        judge_model: str | None = None,
     ) -> None:
         self.request = request
         self.context = context
@@ -102,7 +111,9 @@ class _Critique:
         self.budget_usd = context.budget.remaining_usd
         self.spent_before = context.budget.spent_usd
         self.facts = prompts.brief(request, source.map)
+        self.judge_model = judge_model
         self.case_against = ""
+        self.unfinished: list[tuple[str, list[Category]]] = []
         self.fixed: list[Settled] = []
         self.dropped: list[Dropped] = []
         self.left_out: list[Dropped] = []
@@ -126,6 +137,7 @@ class _Critique:
             self._recheck(earlier, limit),
             *(self._criticize(name, wanted, brief, limit) for name, wanted in specialists),
         )
+        notes += await self._look_quickly(brief)
         if all(note is None for note in notes):
             raise TaskFailed("no critic could finish. " + " ".join(self.not_examined))
 
@@ -154,7 +166,7 @@ class _Critique:
             dropped=self.dropped,
             not_examined=self.not_examined,
             scope=self._scope(),
-            model=self.context.runtime.model,
+            model=self._models(),
             budget_usd=self.budget_usd,
             critica_version=version("agents-basket"),
             cost_usd=round(self._spent(), 4),
@@ -188,6 +200,7 @@ class _Critique:
                         prompt=prompts.to_recheck(self.facts, listed),
                         output_type=Rechecks,
                         workspace=self.source.folder,
+                        model=self.judge_model,
                     ),
                     limit_usd,
                 )
@@ -218,6 +231,12 @@ class _Critique:
                 issue = self.record.add(finding)
                 issue.note(self.version)
                 finding.number, finding.since = issue.number, self.version
+
+    def _models(self) -> str:
+        critics = self.context.runtime.model
+        if self.judge_model in (None, critics):
+            return critics
+        return f"{critics}, judged by {self.judge_model}"
 
     def _spent(self) -> float:
         return self.context.budget.spent_usd - self.spent_before
@@ -269,16 +288,42 @@ class _Critique:
         ]
         return [(name, wanted) for name, wanted in chosen if wanted]
 
+    async def _look_quickly(self, brief: str) -> list[CriticNotes | None]:
+        """A short second try for critics that ran out of money, whose work would else be lost."""
+        again, self.unfinished = self.unfinished, []
+        if not again:
+            return []
+        spare = self.context.budget.remaining_usd - self.budget_usd * COMBINE_SHARE
+        if spare <= 0:
+            for _, wanted in again:
+                self.not_examined.append(f"{_covered(wanted)}: the spending limit was reached.")
+            return []
+        self._progress("Looking quickly where the money ran out")
+        limit = spare * QUICK_SHARE / len(again)
+        return await asyncio.gather(
+            *(self._criticize(name, wanted, brief, limit, quick=True) for name, wanted in again)
+        )
+
     async def _criticize(
-        self, name: str, wanted: list[Category], brief: str, limit_usd: float
+        self,
+        name: str,
+        wanted: list[Category],
+        brief: str,
+        limit_usd: float,
+        *,
+        quick: bool = False,
     ) -> CriticNotes | None:
+        covered = _covered(wanted)
+        instructions = prompts.criticize_instructions(
+            wanted, self.request.strictness, self.request.min_level
+        )
+        if quick:
+            instructions += f"\n\n{prompts.QUICK}"
         try:
             notes = await self.context.ask(
                 ModelTask(
                     name=f"criticize {name}",
-                    instructions=prompts.criticize_instructions(
-                        wanted, self.request.strictness, self.request.min_level
-                    ),
+                    instructions=instructions,
                     prompt=brief,
                     output_type=CriticNotes,
                     workspace=self.source.folder,
@@ -286,9 +331,13 @@ class _Critique:
                 limit_usd,
             )
         except TaskFailed as error:
-            covered = " and ".join(category.title for category in wanted)
-            self.not_examined.append(f"{covered}: {error}.")
+            if error.out_of_budget and not quick:
+                self.unfinished.append((name, wanted))
+            else:
+                self.not_examined.append(f"{covered}: {error}.")
             return None
+        if quick:
+            self.not_examined.append(f"{covered}: only a quick look, to stay within the budget.")
         in_scope = [finding for finding in notes.findings if finding.category in wanted]
         return notes.model_copy(update={"findings": in_scope})
 
@@ -316,6 +365,7 @@ class _Critique:
                     prompt=prompts.with_findings(self.facts, findings),
                     output_type=SkepticNotes,
                     workspace=self.source.folder,
+                    model=self.judge_model,
                 ),
                 limit_usd,
             )
@@ -395,6 +445,10 @@ def rank(findings: list[Finding]) -> list[Finding]:
         findings,
         key=lambda f: (f.level.rank, f.confidence.rank, categories.index(f.category), f.title),
     )
+
+
+def _covered(categories: list[Category]) -> str:
+    return " and ".join(category.title for category in categories)
 
 
 def join(findings: list[Finding], overlaps: Overlaps) -> list[Finding]:

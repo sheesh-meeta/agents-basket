@@ -39,6 +39,7 @@ It prints a short table and writes three files to `critica-report`:
 | `--strictness` | `lenient`, `strict` (default) or `ruthless` |
 | `--budget` | Stop near this many US dollars. The default is 1. It is an estimate, not a hard limit |
 | `--model` | A Claude model. The default is `claude-haiku-5-5`, which is the cheapest |
+| `--judge-model` | Another model to test the findings, since it has other blind spots than the first |
 | `--out` | Where to write the reports |
 | `--dry-run` | List what Critica would look at, without using a model |
 
@@ -91,6 +92,11 @@ to leave the project untouched.
 - **Urgency follows the project.** Give the `--stage` and levels are judged again for it, so what was
   optional in a prototype can become "fix now" in production.
 
+The record is meant to last as long as the project. It stays short: `CRITICA.md` shows the last five
+versions and the ten latest fixes, and fixed findings are forgotten after ten more versions. After a
+rewrite, a new goal or a change of owner, run `critica restart`. It puts the old record away in
+`.critica` and begins again at version 1.
+
 ### Use it from another agent
 
 `critica-mcp` offers Critica over the [Model Context Protocol](https://modelcontextprotocol.io),
@@ -125,6 +131,7 @@ decide what the agent cannot change:
 | `--root` | The only local folder it may read. The default is the open project |
 | `--model` | The default is `claude-haiku-5-5` |
 | `--budget` | Stop each critique near this many US dollars. The default is 1 |
+| `--judge-model` | Another model to test the findings |
 | `--no-record` | Do not keep `CRITICA.md` in the project |
 | `--total-budget` | Refuse new critiques after spending this much. The default is 3, until a restart |
 
@@ -133,7 +140,8 @@ decide what the agent cannot change:
 1. **Map.** Copies the readable files to a temporary folder and lists them. No model is used.
 2. **Understand.** Writes down the objective, the design and the assumptions.
 3. **Criticize.** Four specialists work in parallel, each on two of the eight categories. If there is
-   a record, a fifth task checks the earlier findings again.
+   a record, a fifth task checks the earlier findings again. A specialist that runs out of money gets
+   a short second try, and the report says so.
 4. **Challenge.** A skeptic goes back to the source and tries to disprove each finding.
 5. **Combine.** Joins findings that one change would resolve, and sums up the case in a sentence.
 6. **Rank.** Orders what is left from "fix now" to "optional".

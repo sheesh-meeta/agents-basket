@@ -33,6 +33,12 @@ from .source import RECORD_FILE, RECORD_FOLDER, Source, SourceError, current_com
 MARK = "<!-- Written by Critica. Changes made here are overwritten. -->"
 
 
+SHOWN_VERSIONS = 5
+SHOWN_FIXES = 10
+REMEMBERED_FOR = 10
+"""Fixed findings are forgotten after this many versions, so that the record stays small."""
+
+
 class State(StrEnum):
     OPEN = "open"
     ACCEPTED = "accepted"
@@ -87,6 +93,7 @@ class Record(_Model):
     format: Literal[1] = 1
     versions: list[Version] = Field(default_factory=list)
     issues: list[Issue] = Field(default_factory=list)
+    last_number: int = Field(default=0, description="So that no number is ever used twice.")
 
     @property
     def next_version(self) -> int:
@@ -102,10 +109,20 @@ class Record(_Model):
         raise SourceError(f"There is no finding {number} on record.")
 
     def add(self, finding: Finding) -> Issue:
-        number = max((issue.number for issue in self.issues), default=0) + 1
-        issue = Issue(number=number, finding=as_draft(finding))
+        used = [self.last_number, *(issue.number for issue in self.issues)]
+        self.last_number = max(used) + 1
+        issue = Issue(number=self.last_number, finding=as_draft(finding))
         self.issues.append(issue)
         return issue
+
+    def forget_old_fixes(self) -> None:
+        self.last_number = max([self.last_number, *(issue.number for issue in self.issues)])
+        oldest = len(self.versions) - REMEMBERED_FOR
+        self.issues = [
+            issue
+            for issue in self.issues
+            if issue.state is not State.FIXED or issue.history[-1].version > oldest
+        ]
 
 
 def as_draft(finding: DraftFinding) -> DraftFinding:
@@ -160,6 +177,20 @@ def accept(folder: Path, number: int, reason: str) -> Issue:
     issue.note(len(record.versions), f"Accepted: {issue.reason}")
     save_record(record, folder)
     return issue
+
+
+def restart(folder: Path) -> Path | None:
+    """Put the record away and begin again at version 1. Returns where the old one went."""
+    record = open_record(folder)
+    if not record.versions:
+        return None
+    memory = folder / RECORD_FOLDER
+    day = record.versions[-1].date
+    names = [f"record-until-{day}.json", *(f"record-until-{day}-{n}.json" for n in range(2, 100))]
+    old = next(memory / name for name in names if not (memory / name).exists())
+    os.replace(memory / "record.json", old)
+    (folder / RECORD_FILE).unlink(missing_ok=True)
+    return old
 
 
 def settle(issue: Issue, answer: Recheck | None, source: Source, version: int) -> str:
@@ -247,6 +278,7 @@ def close_version(
             open=len(record.with_state(State.OPEN)),
         )
     )
+    record.forget_old_fixes()
 
 
 def record_page(record: Record) -> str:
@@ -259,11 +291,13 @@ def record_page(record: Record) -> str:
             "| Version | Date | Stage | Commit | New | Fixed | Open | Looked at |",
             "| --- | --- | --- | --- | --- | --- | --- | --- |",
         ]
-        for one in reversed(record.versions):
+        for one in reversed(record.versions[-SHOWN_VERSIONS:]):
             looked_at = "; ".join(one.scope) or "Everything"
             cells = [one.number, one.date, one.stage or "", one.commit, one.new, one.fixed]
             lines.append(table_row([*map(str, cells), str(one.open), looked_at]))
         lines.append("")
+        if (earlier := len(record.versions) - SHOWN_VERSIONS) > 0:
+            lines += [f"{earlier} earlier versions are in `{RECORD_FOLDER}`.", ""]
 
     waiting = sorted(
         record.with_state(State.OPEN), key=lambda i: (i.finding.level.rank, _doubt(i), i.number)
@@ -289,6 +323,8 @@ def record_page(record: Record) -> str:
         lines.append("")
         for issue in waiting:
             finding = issue.finding
+            if finding.level not in (Level.FIX_NOW, Level.FIX_SOON) and len(issue.history) < 2:
+                continue  # The table says enough about what can wait.
             lines += folded(
                 f"{issue.number}. {finding.title}",
                 [finding.impact, "", f"**Fix:** {finding.what_to_do}", "", *_story(issue)],
@@ -300,15 +336,18 @@ def record_page(record: Record) -> str:
         lines += [table_row([str(i.number), i.finding.title, i.reason]) for i in chosen]
         lines.append("")
     if fixed := record.with_state(State.FIXED):
-        lines += [f"## Fixed ({len(fixed)})", ""]
+        fixed.sort(key=lambda issue: issue.history[-1].version)
+        latest = fixed[-SHOWN_FIXES:]
+        lines += ["## Fixed lately", ""]
         lines += ["| # | Problem | Version | What changed |", "| --- | --- | --- | --- |"]
-        for issue in reversed(fixed):
+        for issue in reversed(latest):
             last = issue.history[-1]
             cells = [str(issue.number), issue.finding.title, str(last.version), last.note]
             lines.append(table_row(cells))
         lines.append("")
     lines += [
-        'To accept a finding, run `critica accept NUMBER --because "your reason"`.',
+        'To accept a finding, run `critica accept NUMBER --because "your reason"`. After a rewrite '
+        "or a change of goal, run `critica restart`.",
         "",
     ]
     return "\n".join(lines)

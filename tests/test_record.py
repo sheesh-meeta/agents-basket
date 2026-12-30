@@ -7,7 +7,7 @@ from test_critica import SAMPLE, ScriptedRuntime, criticize, draft, notes
 from agents_basket.agents.critica import Category, Level, cli
 from agents_basket.agents.critica.models import Overlaps, Rechecks
 from agents_basket.agents.critica.page import to_html
-from agents_basket.agents.critica.record import State, accept, open_record
+from agents_basket.agents.critica.record import State, accept, open_record, restart
 from agents_basket.agents.critica.report import to_markdown
 from agents_basket.agents.critica.source import SourceError, open_source
 from agents_basket.core import TaskFailed
@@ -64,7 +64,7 @@ def test_findings_keep_their_numbers_from_version_to_version(project):
     assert "Since version 1: 1 fixed, 1 still open, 1 new." in text
     assert "Since version 1: 1 fixed" in to_html(second)
     page = (project / "CRITICA.md").read_text()
-    assert page.index("## Open (2)") < page.index("## Fixed (1)")
+    assert page.index("## Open (2)") < page.index("## Fixed lately")
     assert "| 1 | Injection | 2 | It uses a parameter. |" in page
 
 
@@ -212,3 +212,30 @@ def test_accepting_from_the_terminal(project, capsys):
         cli.main(["accept", "1", "--because", " ", *known])
     record = json.loads((project / ".critica" / "record.json").read_text())
     assert record["issues"][0]["reason"] == "It is a demo."
+
+
+def test_the_record_stays_small_over_a_long_life(project):
+    run(project, draft("First", **SEARCH))
+    edit(project, SEARCH["text"], "LIKE ?")
+    run(project, answers=[answer(1, "fixed")])
+    for number in range(2, 13):
+        found = draft(f"Problem {number}", level=Level.OPTIONAL)
+        run(project, found, answers=[answer(number - 1, "still_there")] if number > 2 else [])
+    record = open_record(project)
+    assert len(record.versions) == 13
+    # The first finding was fixed long ago, and its number is not used again.
+    assert 1 not in states(project) and record.last_number == 12
+    page = (project / "CRITICA.md").read_text()
+    assert "8 earlier versions are in `.critica`." in page
+
+
+def test_starting_again_keeps_the_old_record(project, capsys):
+    assert restart(project) is None
+    for _ in range(2):
+        run(project, draft("Known"))
+        assert cli.main(["restart", "--project", str(project)]) == 0
+        assert "The old record is in" in capsys.readouterr().out
+        assert not (project / "CRITICA.md").exists()
+    assert len(list((project / ".critica").glob("record-until-*.json"))) == 2
+    again, _ = run(project, draft("Known"))
+    assert (again.version, again.findings[0].number) == (1, 1)

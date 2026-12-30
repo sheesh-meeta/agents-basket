@@ -30,7 +30,7 @@ class ClaudeRuntime:
 
     def options(self, task: ModelTask[T], limit_usd: float) -> ClaudeAgentOptions:
         return ClaudeAgentOptions(
-            model=self.model,
+            model=task.model or self.model,
             effort=self.effort,
             system_prompt=task.instructions,
             cwd=task.workspace,
@@ -65,7 +65,8 @@ class ClaudeRuntime:
 
         cost = result.total_cost_usd or 0.0
         if result.is_error or result.structured_output is None:
-            raise TaskFailed(_reason(result), cost)
+            limited = result.subtype == "error_max_budget_usd"
+            raise TaskFailed(_reason(result), cost, out_of_budget=limited)
         try:
             return Reply(task.output_type.model_validate(result.structured_output), cost)
         except ValidationError as error:

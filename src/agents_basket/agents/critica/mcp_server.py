@@ -91,6 +91,7 @@ def build_server(
     limit_usd: float = DEFAULT_BUDGET_USD,
     total_usd: float = DEFAULT_TOTAL_USD,
     record: bool = True,
+    judge_model: str | None = None,
     wait_seconds: float = WAIT_SECONDS,
 ) -> MCPServer:
     """A server whose owner decides the model, the spending and which folders can be read."""
@@ -177,7 +178,7 @@ def build_server(
             raise ToolError("; ".join(item["msg"] for item in error.errors())) from error
         run = _Run(str(len(runs) + 1), total.child(limit_usd))
         context = RunContext(runtime, run.budget, run.report)
-        run.task = asyncio.create_task(Critica().run(request, context))
+        run.task = asyncio.create_task(Critica(judge_model).run(request, context))
         runs[run.id] = run
         return _progress(run)
 
@@ -290,6 +291,7 @@ def main(arguments: list[str] | None = None) -> int:
         metavar="USD",
         help="refuse new critiques after spending this much (default: 3)",
     )
+    parser.add_argument("--judge-model", metavar="MODEL", help="another model to test the findings")
     parser.add_argument(
         "--no-record",
         action="store_true",
@@ -304,7 +306,14 @@ def main(arguments: list[str] | None = None) -> int:
     if options.root is None and root in (Path.home().resolve(), Path(root.anchor)):
         parser.error(f"choose what it may read with --root, because {root} holds everything")
     runtime = ClaudeRuntime(model=options.model)
-    build_server(runtime, root, options.budget, options.total_budget, not options.no_record).run()
+    build_server(
+        runtime,
+        root,
+        limit_usd=options.budget,
+        total_usd=options.total_budget,
+        record=not options.no_record,
+        judge_model=options.judge_model,
+    ).run()
     return 0
 
 

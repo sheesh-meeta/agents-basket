@@ -254,7 +254,7 @@ def test_a_parent_agent_can_run_the_critic():
 
     runtime = ScriptedRuntime(criticize_upkeep=notes(draft("Docs", Category.OPERATIONS)))
     context = RunContext(runtime, Budget(5))
-    plan = asyncio.run(Fixer().run(CritiqueRequest(target=str(SAMPLE)), context))
+    plan = asyncio.run(Fixer().run(CritiqueRequest(target=str(SAMPLE), record=False), context))
     assert plan == "Change it."
     assert context.budget.spent_usd == pytest.approx(0.6)
     assert max(limit for _, limit in runtime.tasks) <= 2
@@ -361,3 +361,50 @@ def test_a_critique_goes_on_without_an_overview():
     assert [f.title for f in critique.findings] == ["Untested"]
     assert critique.understanding.objective == "Win"
     assert "without an overview" in critique.not_examined[0]
+
+
+def test_a_critic_that_runs_out_of_money_gets_a_short_second_try():
+    class Runtime(ScriptedRuntime):
+        async def run(self, task, limit_usd):
+            quick = "at most five files" in task.instructions
+            if task.name == "criticize code" and not quick:
+                self.tasks.append((task, limit_usd))
+                raise TaskFailed("it reached its share", cost_usd=0.1, out_of_budget=True)
+            return await super().run(task, limit_usd)
+
+    runtime = Runtime(cost=0.0, criticize_code=notes(draft("Broken", Category.CORRECTNESS)))
+    critique = criticize(runtime, budget=1.0)
+    assert [f.title for f in critique.findings] == ["Broken"]
+    assert critique.not_examined == [
+        "Project structure and Correctness and syntax: only a quick look, "
+        "to stay within the budget."
+    ]
+    second = [limit for task, limit in runtime.tasks if task.name == "criticize code"][1]
+    assert second == pytest.approx((1.0 - 0.1 - 0.05) / 2)
+
+
+def test_a_critic_is_not_tried_again_when_nothing_is_left():
+    class Runtime(ScriptedRuntime):
+        async def run(self, task, limit_usd):
+            if task.name == "criticize code":
+                self.tasks.append((task, limit_usd))
+                raise TaskFailed("it reached its share", cost_usd=0.97, out_of_budget=True)
+            return await super().run(task, limit_usd)
+
+    runtime = Runtime(cost=0.0)
+    critique = criticize(runtime, budget=1.0)
+    assert critique.not_examined == [
+        "Project structure and Correctness and syntax: the spending limit was reached."
+    ]
+    assert [task.name for task, _ in runtime.tasks].count("criticize code") == 1
+
+
+def test_another_model_can_judge():
+    runtime = ScriptedRuntime(criticize_upkeep=notes(draft("Untested", Category.TESTS)))
+    context = RunContext(runtime, Budget(1))
+    critique = asyncio.run(
+        Critica("other").run(CritiqueRequest(target=str(SAMPLE), record=False), context)
+    )
+    assert {t.name: t.model for t, _ in runtime.tasks}["challenge"] == "other"
+    assert {t.model for t, _ in runtime.tasks if t.name != "challenge"} == {None}
+    assert critique.model == "scripted, judged by other"

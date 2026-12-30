@@ -15,7 +15,7 @@ from ...core.claude_runtime import ClaudeRuntime
 from .agent import Critica
 from .models import Category, CritiqueRequest, Level, Stage, Strictness
 from .page import to_html
-from .record import accept
+from .record import accept, restart
 from .report import count_findings, progress, to_markdown, to_table
 from .source import RECORD_FILE, REPORT_FOLDER, SourceError, open_source
 
@@ -80,6 +80,8 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--budget", type=dollars, default=DEFAULT_BUDGET_USD, metavar="USD",
                         help="stop near this many US dollars (default: 1)")  # fmt: skip
     parser.add_argument("--model", default=DEFAULT_MODEL, help=f"default: {DEFAULT_MODEL}")
+    parser.add_argument("--judge-model", metavar="MODEL",
+                        help="another model to test the findings (default: the same)")  # fmt: skip
     parser.add_argument("--out", type=Path, default=Path(REPORT_FOLDER), metavar="FOLDER",
                         help=f"where to write the reports (default: {REPORT_FOLDER})")  # fmt: skip
     parser.add_argument("--dry-run", action="store_true",
@@ -128,10 +130,30 @@ def _accept(arguments: list[str]) -> int:
     return 0
 
 
+def _restart(arguments: list[str]) -> int:
+    parser = argparse.ArgumentParser(
+        prog="critica restart",
+        description="Put the record of a project away and begin again at version 1. For a rewrite, "
+        "a new goal or a new owner. Everything is forgotten, also what was accepted.",
+    )
+    parser.add_argument("--project", type=Path, default=Path(), metavar="FOLDER",
+                        help="default: the current folder")  # fmt: skip
+    options = parser.parse_args(arguments)
+    try:
+        old = restart(options.project.expanduser())
+    except (SourceError, OSError) as error:
+        print(f"critica: {error}", file=sys.stderr)
+        return 1
+    print(f"The old record is in {old}." if old else "There is no record yet.")
+    return 0
+
+
 def main(arguments: list[str] | None = None) -> int:
     arguments = sys.argv[1:] if arguments is None else arguments
     if arguments[:1] == ["accept"]:
         return _accept(arguments[1:])
+    if arguments[:1] == ["restart"]:
+        return _restart(arguments[1:])
     options = _parser().parse_args(arguments)
     budget = Budget(options.budget)
     try:
@@ -161,7 +183,7 @@ def main(arguments: list[str] | None = None) -> int:
             budget=budget,
             progress=lambda message: print(message, file=sys.stderr),
         )
-        critique = asyncio.run(Critica().run(request, context))
+        critique = asyncio.run(Critica(options.judge_model).run(request, context))
     except ValidationError as error:
         reasons = "; ".join(item["msg"].removeprefix("Value error, ") for item in error.errors())
         print(f"critica: {reasons}", file=sys.stderr)

@@ -226,8 +226,8 @@ class SameProblem(_Model):
 class Overlaps(_Model):
     groups: list[SameProblem] = Field(description="Empty if every finding is a separate problem.")
     case_against: str = Field(
-        description="The strongest honest case against the project as it stands, in at most two "
-        "sentences and 45 words."
+        description="Your verdict: its one strength most worth protecting, then the strongest "
+        "honest case against it, in at most two sentences and 45 words."
     )
 
 

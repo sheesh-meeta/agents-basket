@@ -89,9 +89,10 @@ feature and a bug in that feature are separate. When in doubt, keep them apart.
 
 Findings that have a `record` number were already known. Never group two of those together.
 
-Then give the case against the project as it stands: what most stands between it and its goal. \
-Speak plainly to its author, as a strict colleague who wants it to succeed. Say what it adds up \
-to, not how many findings there are.
+Then give your verdict on the project as it stands. Judge it by its own goal, not by a goal you \
+would prefer. Name the one strength most worth protecting, then what most stands between the \
+project and its goal. Speak plainly to its author, as a strict colleague who wants it to succeed. \
+Say what the findings add up to, not how many there are.
 
 What follows holds all you need, so there is no need to read the project.\
 """
@@ -180,6 +181,12 @@ def criticize_instructions(
             "and leave out the rest. Do not raise a level to get a finding in."
         )
     return "\n\n".join(parts)
+
+
+QUICK = """\
+There is little budget left for this. Open at most five files, the ones where a problem in your \
+categories would hurt most, and then answer with what you found.\
+"""
 
 
 def challenge_instructions() -> str:

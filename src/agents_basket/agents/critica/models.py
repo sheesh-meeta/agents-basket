@@ -156,10 +156,28 @@ class Understanding(_Model):
     summary: str = Field(description="What this is and who it serves, in two or three sentences.")
     objective: str = Field(description="What it is meant to achieve, in one sentence.")
     design: str = Field(description="How it is built or meant to be built, and the key choices.")
+    core_files: list[str] = Field(
+        default_factory=list,
+        description="Paths of at most 20 source files where a mistake would hurt most, the most "
+        "important first. Empty for a design document.",
+    )
 
 
 class CriticNotes(_Model):
     findings: list[DraftFinding]
+
+
+class Traced(_Model):
+    """A function, value or resource that was followed step by step."""
+
+    what: str = Field(description="Its name in the code.")
+    case: str = Field(description="The input or state most likely to break it, in a few words.")
+    holds: bool = Field(description="Whether the code handles that case correctly.")
+
+
+class CloseNotes(_Model):
+    traced: list[Traced] = Field(description="All that you were asked to follow.")
+    findings: list[DraftFinding] = Field(description="Include each problem that tracing showed.")
 
 
 class Ruling(StrEnum):

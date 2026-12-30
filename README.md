@@ -139,9 +139,12 @@ decide what the agent cannot change:
 
 1. **Map.** Copies the readable files to a temporary folder and lists them. No model is used.
 2. **Understand.** Writes down the objective, the design and the assumptions.
-3. **Criticize.** Four specialists work in parallel, each on two of the eight categories. If there is
-   a record, a fifth task checks the earlier findings again. A specialist that runs out of money gets
-   a short second try, and the report says so.
+3. **Criticize.** Two kinds of critic work in parallel. Four specialists look at the whole project,
+   each on two of the eight categories. Close readers are given the source code itself, about 500
+   lines at a time, and follow every function through the case most likely to break it. If there is
+   money left, they read it again, this time following outside input and open resources. If there is
+   a record, another task checks the earlier findings again. A specialist that runs out of money gets
+   a short second try, and the report names any source file that was not fully read.
 4. **Challenge.** A skeptic goes back to the source and tries to disprove each finding. It can lower
    its urgency or confidence, but never raise them.
 5. **Combine.** Joins findings that one change would resolve, compares all of them to decide what to
@@ -165,28 +168,16 @@ Keys with a well-known shape, such as those of AWS, GitHub or Stripe, are also r
 content of the copy. Other secrets written directly in source code are not recognized, and would be
 sent.
 
-### Measure it
+### What to expect
 
-`evals/critica/sample_project` is a small project with seven planted flaws and two decoys.
+Critica misses bugs and is sometimes wrong, so use it alongside tests and a human review, not
+instead. With the default model, a project of about 4,000 lines costs roughly $0.30 to $0.40. Larger
+models cost much more, so set `--budget`.
+
+To check a change to Critica, run it on the small sample project, which has seven planted flaws:
 
     uv run critica evals/critica/sample_project --no-record
     uv run python evals/critica/score.py critica-report/critique.json
-
-Runs in December 2026, one each:
-
-| Model | Cost | Planted flaws caught |
-| --- | --- | --- |
-| `claude-haiku-5-5`, latest | $0.03 | 6 of 7, no false alarms |
-| `claude-haiku-5-5`, first version | $0.04 | 7 of 7 |
-| `claude-sonnet-5-6`, first version | $0.46 | 6 of 7 |
-
-The latest run saw the slow query that it missed only as unused code, which it also is. Sonnet
-explained consequences in more depth and ran before the combining step existed. The first Haiku
-run made one wrong claim, about database locks. The sample is tiny, so expect larger projects to cost more
-and to be harder. For an important decision, use `--model claude-sonnet-5-6 --budget 3`.
-
-On a real project of about 7,800 lines, `claude-opus-5-6` cost $3.93 and raised 22 findings. The
-first four were tried in a browser or a test, and all four were real.
 
 ## Add an agent
 

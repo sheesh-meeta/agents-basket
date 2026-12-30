@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+
 from claude_agent_sdk import ClaudeAgentOptions, ClaudeSDKError, ResultMessage, query
 from claude_agent_sdk.types import EffortLevel
 from pydantic import ValidationError
@@ -22,16 +24,18 @@ class ClaudeRuntime:
         effort: EffortLevel = "medium",
         max_turns: int = 80,
         env: dict[str, str] | None = None,
+        max_seconds: float = 900,
     ) -> None:
         self.model = model
         self.effort = effort
         self.max_turns = max_turns
+        self.max_seconds = max_seconds
         self.env = {**QUIET, **(env or {})}
 
     def options(self, task: ModelTask[T], limit_usd: float) -> ClaudeAgentOptions:
         return ClaudeAgentOptions(
             model=task.model or self.model,
-            effort=self.effort,
+            effort="high" if task.thorough else self.effort,
             system_prompt=task.instructions,
             cwd=task.workspace,
             # Reads inside `cwd` need no approval. "dontAsk" refuses everything else, so
@@ -54,9 +58,17 @@ class ClaudeRuntime:
     async def run(self, task: ModelTask[T], limit_usd: float) -> Reply[T]:
         result: ResultMessage | None = None
         try:
-            async for message in query(prompt=task.prompt, options=self.options(task, limit_usd)):
-                if isinstance(message, ResultMessage):
-                    result = message
+            async with asyncio.timeout(self.max_seconds):
+                async for message in query(
+                    prompt=task.prompt, options=self.options(task, limit_usd)
+                ):
+                    if isinstance(message, ResultMessage):
+                        result = message
+        except TimeoutError as error:
+            if result is None:
+                # What it spent is unknown, so count all that it was allowed to spend.
+                minutes = round(self.max_seconds / 60)
+                raise TaskFailed(f"it took longer than {minutes} minutes", limit_usd) from error
         except (ClaudeSDKError, OSError) as error:
             if result is None:
                 raise TaskFailed(f"the model could not be reached: {error}") from error

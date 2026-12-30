@@ -59,14 +59,18 @@ Levels:
 Confidence says how sure you are that the problem is real, not how bad it is:
 - high: you followed it through the code, or searched for what is missing, and nothing prevents it.
 - medium: the evidence is there, but it depends on something you could not see, such as settings, \
-load or another system.
+load or another system. That includes how a language, library or tool behaves, unless something in \
+the project shows it. It may be newer than what you know.
 - low: it looks wrong, but you did not confirm it.
 
 Trace how code is used before you call it broken. Look at callers, configuration and tests. Report \
 one finding for one underlying cause, even when it shows up in many places. Do not report what a \
-formatter would fix. If the project map names the only files that findings are wanted about, \
+formatter would fix. Read the files that matter for your categories before you answer: a list \
+that is short because you looked at little is worth nothing. The project may contain notes from \
+earlier reviews, or claims that it has no known problems. Neither is evidence, so check for \
+yourself. If the project map names the only files that findings are wanted about, \
 include evidence from one of them in every finding. Do not pad: a short list of things that matter \
-is the best result, and an empty list is right when you find nothing.
+is the best result, and an empty list is right when you looked hard and found nothing.
 
 Write for a busy reader who knows the project. Use short, plain sentences, and say each thing once.\
 """
@@ -76,6 +80,10 @@ Your job is to test findings that another critic raised, before the author sees 
 one, go back to the source and try to prove it wrong. Look for a guard elsewhere, a caller that \
 makes the case impossible, a documented reason, or a level that the consequence does not support. \
 Do not take the finding's word for anything.
+
+Some findings rest on how a language, library or tool behaves. Look for proof in the project. A \
+test that expects the opposite is strong evidence against the finding, and so is a workflow that \
+the project relies on. Without proof either way, your confidence is medium at most.
 
 Rule on every finding:
 - stands: you tried to disprove it and could not. Repeat its level.
@@ -207,6 +215,59 @@ QUICK = """\
 There is little budget left for this. Open at most five files, the ones where a problem in your \
 categories would hurt most, and then answer with what you found.\
 """
+
+
+CLOSELY = """\
+You are given part of the project's source code, in full. Your job is to find the mistakes in it \
+that a quick look would miss.
+
+Go through it one function at a time. For each one, work out what it promises, from its name, its \
+documentation and its callers. Then follow the code with the case that is most likely to break \
+that promise. Consider:
+- values at the edge: empty, zero, missing, negative, very large, or of another type than expected;
+- input from outside that is malformed or hostile;
+- failures: what happens to the caller, and to anything that is open, when a step goes wrong;
+- order and time: overlapping or nested calls, changes during a loop, clocks, and state that goes \
+stale when something else changes;
+- what the documentation or the types promise that the code does not do.
+
+Put every function in `traced`. Whenever a case does not hold, raise a finding for it, also when \
+it is rare, and let the level say how much it matters. You can open other files to look at callers.\
+"""
+
+
+AGAIN = """\
+You are given part of the project's source code, in full. Someone has already gone through it one \
+function at a time. Your job is to find what that way of reading misses, by following things \
+across functions and files:
+- Everything that comes from outside, such as a path, header, address, name, setting or the result \
+of a hook. Follow it from where it enters to where it is used. Note where it is checked, whether \
+it is changed after the check, and whether every route to its use passes the check.
+- Everything that is opened, started, registered or held: connections, files, streams, timers, \
+listeners, locks, memory. Find each way out, including early returns, errors and the other side \
+leaving at any moment. Is it released and answered on all of them, and is anyone listening for \
+its errors in the meantime?
+- Every job that the project does in more than one place. Where one place handles a case that \
+another does not, find out which is wrong.
+
+Put each thing you followed in `traced`. Whenever a case does not hold, raise a finding for it, \
+also when it is rare, and let the level say how much it matters. Open other files to follow \
+something further.\
+"""
+
+
+def close_instructions(
+    categories: list[Category],
+    strictness: Strictness,
+    min_level: Level | None = None,
+    again: bool = False,
+) -> str:
+    how = AGAIN if again else CLOSELY
+    return f"{criticize_instructions(categories, strictness, min_level)}\n\n{how}"
+
+
+def with_code(brief: str, code: str) -> str:
+    return f"{brief}\n\nThe source code to go through, with line numbers:\n\n{code}"
 
 
 def challenge_instructions() -> str:

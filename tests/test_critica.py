@@ -528,7 +528,7 @@ def test_code_that_the_budget_does_not_reach_is_named(tmp_path):
     class Runtime(ScriptedRuntime):
         async def run(self, task, limit_usd):
             reply = await super().run(task, limit_usd)
-            return Reply(reply.output, limit_usd if task.name == "read closely" else 0.0)
+            return Reply(reply.output, 0.0 if task.name == "challenge" else limit_usd)
 
     reading = READING.model_copy(update={"core_files": ["m5.py"]})
     runtime = Runtime(understand=reading)
@@ -538,6 +538,27 @@ def test_code_that_the_budget_does_not_reach_is_named(tmp_path):
     assert sum(limit for _, limit in tasks) <= 0.3
     [gap] = critique.not_examined
     assert gap.startswith("3 of 6 source files were not fully read line by line: m2.py, m3.py, m4")
+
+
+def test_code_that_was_not_read_gets_the_money_that_others_left(tmp_path):
+    class Runtime(ScriptedRuntime):
+        async def run(self, task, limit_usd):
+            reply = await super().run(task, limit_usd)
+            if task.name != "read closely":
+                return Reply(reply.output, 0.01)
+            if limit_usd < 0.12:
+                raise TaskFailed("the spending limit was reached", limit_usd, out_of_budget=True)
+            return Reply(reply.output, 0.12)
+
+    runtime, said = Runtime(), []
+    context = RunContext(runtime, Budget(1.0), said.append)
+    request = CritiqueRequest(target=big_project(tmp_path, files=3), record=False)
+    critique = asyncio.run(Critica().run(request, context))
+    assert [task.name for task, _ in close_tasks(runtime)] == ["read closely"] * 6
+    assert min(limit for _, limit in close_tasks(runtime)[3:]) >= 0.12
+    assert not [line for line in said if line.startswith("Read ")]
+    assert critique.not_examined == []
+    assert critique.cost_usd <= 1.0
 
 
 def test_money_that_close_reading_saves_pays_for_a_second_reading(tmp_path):

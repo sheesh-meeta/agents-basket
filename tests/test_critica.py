@@ -57,7 +57,7 @@ class ScriptedRuntime:
             Understanding: READING,
             CriticNotes: CriticNotes(findings=[]),
             SkepticNotes: SkepticNotes(verdicts=[]),
-            Overlaps: Overlaps(groups=[], case_against=""),
+            Overlaps: Overlaps(groups=[], order=[], case_against=""),
             Rechecks: Rechecks(answers=[]),
         }
         answer = self.answers.get(key, empty[task.output_type])
@@ -76,8 +76,10 @@ def notes(*findings):
     return CriticNotes(findings=list(findings))
 
 
-def verdict(number, ruling, level=Level.FIX_SOON):
-    return Verdict(finding=number, ruling=ruling, level=level, reason="Checked the callers.")
+def verdict(number, ruling, level=Level.FIX_SOON, confidence="high"):
+    return Verdict(
+        finding=number, ruling=ruling, level=level, confidence=confidence, reason="Checked it."
+    )
 
 
 def test_findings_are_checked_challenged_and_ranked():
@@ -182,6 +184,7 @@ def test_findings_about_the_same_problem_are_joined():
         # 9 does not exist, a group of one means nothing, and 1 is already in a group.
         combine=Overlaps(
             groups=[{"findings": [1, 3, 9]}, {"findings": [2]}, {"findings": [1, 2]}],
+            order=[],
             case_against="",
         ),
     )
@@ -194,6 +197,42 @@ def test_findings_about_the_same_problem_are_joined():
     assert "- No validation" in to_markdown(critique)
 
 
+def test_the_comparison_orders_findings_within_a_level():
+    runtime = ScriptedRuntime(
+        criticize_code=notes(
+            draft("A small one", Category.CORRECTNESS),
+            draft("Dangerous", Category.CORRECTNESS, Level.FIX_NOW),
+        ),
+        criticize_upkeep=notes(draft("Hurts most", Category.TESTS), draft("Forgotten")),
+        combine=Overlaps(groups=[], order=[3, 1, 2, 9, 3], case_against=""),
+    )
+    critique = criticize(runtime, focus=["correctness_and_syntax", "tests"])
+    # The level still comes first, whatever the comparison says.
+    assert [f.title for f in critique.findings] == ["Dangerous", "Hurts most", "A small one"]
+    assert "place" not in critique.model_dump()["findings"][0]
+
+
+def test_the_skeptic_can_only_make_a_finding_less_certain():
+    runtime = ScriptedRuntime(
+        criticize_upkeep=notes(
+            *(draft(title, Category.TESTS) for title in ("Doubtful", "Partly", "Untested")),
+            draft("Modest", Category.TESTS, confidence="medium"),
+        ),
+        challenge=SkepticNotes(
+            verdicts=[
+                verdict(1, "stands", confidence="low"),
+                verdict(2, "stands", confidence="medium"),
+                verdict(4, "stands", confidence="high"),
+            ]
+        ),
+    )
+    critique = criticize(runtime)
+    assert {f.title: f.confidence for f in critique.findings} == dict.fromkeys(
+        ["Partly", "Untested", "Modest"], "medium"
+    )
+    assert [(d.title, d.reason) for d in critique.dropped] == [("Doubtful", "Low confidence.")]
+
+
 def test_joined_findings_do_not_repeat_the_same_lines():
     table = "CREATE TABLE IF NOT EXISTS bookings (\n    id INTEGER PRIMARY KEY,"
     runtime = ScriptedRuntime(
@@ -202,7 +241,7 @@ def test_joined_findings_do_not_repeat_the_same_lines():
             draft("One line of it", Category.CORRECTNESS, line=5, text="EXISTS bookings"),
             draft("Elsewhere", Category.CORRECTNESS, line=30, text="LIKE '%{name}%'"),
         ),
-        combine=Overlaps(groups=[{"findings": [1, 2, 3]}], case_against=""),
+        combine=Overlaps(groups=[{"findings": [1, 2, 3]}], order=[], case_against=""),
     )
     evidence = criticize(runtime).findings[0].evidence
     assert [item.line for item in evidence] == [5, 37]
@@ -213,7 +252,9 @@ def test_findings_stay_separate_when_combining_fails():
     runtime = ScriptedRuntime(criticize_upkeep=findings, combine=TaskFailed("it stopped"))
     critique = criticize(runtime)
     assert len(critique.findings) == 2
-    assert critique.not_examined == ["Findings may repeat each other: it stopped."]
+    assert critique.not_examined == [
+        "Findings may repeat each other, and were not compared to find the most urgent: it stopped."
+    ]
 
 
 @pytest.mark.parametrize(
@@ -267,7 +308,10 @@ def test_filters_choose_categories_and_leave_a_trace():
             draft("Bad"),
             draft("Also bad", confidence="medium"),
             draft("Meh", level=Level.FIX_LATER),
-        )
+        ),
+        challenge=SkepticNotes(
+            verdicts=[verdict(1, "stands", Level.FIX_NOW), verdict(2, "stands")]
+        ),
     )
     critique = criticize(
         runtime, focus=["security", "tests"], skip=["tests"], min_level="fix_soon", top=2

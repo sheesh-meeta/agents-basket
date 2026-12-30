@@ -206,6 +206,9 @@ def main(arguments: list[str] | None = None) -> int:
         print(f"{critique.case_against}\n")
     found = f"{count_findings(len(critique.findings))}, about ${critique.cost_usd:.2f}."
     print(f"{found} {progress(critique)}".rstrip())
+    if critique.not_examined:
+        print("This critique has gaps:")
+        print("\n".join(f"- {gap}" for gap in critique.not_examined))
     print(f"Read it in a browser: {options.out / 'critique.html'}")
     print(f"Or as text: {options.out / 'critique.md'}")
     if critique.version is not None:

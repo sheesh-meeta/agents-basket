@@ -5,7 +5,8 @@ Run Critica on `evals/critica/sample_project`, then:
     uv run python evals/critica/score.py critica-report/critique.json
 
 A finding counts as catching a flaw when its evidence points at the flaw's lines and its text uses
-one of the flaw's words. A finding that only shares the lines is listed for you to judge. This is a
+one of the flaw's words. An order is only called wrong when one flaw is clearly more urgent.
+A finding that only shares the lines is listed for you to judge. This is a
 rough check, so read the matches as well as the totals.
 """
 
@@ -36,9 +37,11 @@ def is_about(finding: Finding, target: dict) -> bool:
 def score(critique: Critique, expected: dict) -> dict[str, list[str]]:
     findings = critique.findings
     result: dict[str, list[str]] = {
-        "caught": [], "ranked too low": [], "missed": [], "false alarms": [], "to judge by hand": []
+        "caught": [], "ranked too low": [], "missed": [], "out of order": [],
+        "false alarms": [], "to judge by hand": []
     }  # fmt: skip
     explained: list[Finding] = []
+    places: list[tuple[int, int, str]] = []
     for flaw in expected["planted"]:
         matches = [finding for finding in findings if is_about(finding, flaw)]
         explained += matches
@@ -48,8 +51,12 @@ def score(critique: Critique, expected: dict) -> dict[str, list[str]]:
             result["missed"].append(flaw["name"] + hint)
             continue
         low = min(finding.level.rank for finding in matches) > flaw["level_at_most"]
+        places.append((findings.index(matches[0]), flaw["level_at_most"], flaw["name"]))
         titles = "; ".join(finding.title for finding in matches)
         result["ranked too low" if low else "caught"].append(f"{flaw['name']} <- {titles}")
+    for place, urgency, name in places:
+        above = [other for spot, less, other in places if spot < place and less >= urgency + 2]
+        result["out of order"] += [f"{name} should come before: {other}" for other in above]
     for finding in findings:
         if finding in explained:
             continue

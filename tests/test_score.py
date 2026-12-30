@@ -42,6 +42,7 @@ def test_scoring():
     runtime = ScriptedRuntime(criticize_risk_and_cost=raised)
     result = score.score(criticize(runtime), KEY)
     assert {name: len(items) for name, items in result.items()} == {
-        "caught": 1, "ranked too low": 0, "missed": 6, "false alarms": 1, "to judge by hand": 2,
+        "caught": 1, "ranked too low": 0, "missed": 6, "out of order": 0,
+        "false alarms": 1, "to judge by hand": 2,
     }  # fmt: skip
     assert any("other subject: Nothing calls this" in item for item in result["missed"])

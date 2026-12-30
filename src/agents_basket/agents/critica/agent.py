@@ -118,6 +118,7 @@ class _Critique:
         self.dropped: list[Dropped] = []
         self.left_out: list[Dropped] = []
         self.not_examined: list[str] = []
+        self.failures: set[str] = set()
 
     async def run(self) -> Critique:
         self.context.progress(f"Mapped {len(self.source.map.files)} files.")
@@ -139,7 +140,8 @@ class _Critique:
         )
         notes += await self._look_quickly(brief)
         if all(note is None for note in notes):
-            raise TaskFailed("no critic could finish. " + " ".join(self.not_examined))
+            why = "; ".join(sorted(self.failures)) or "the spending limit was reached"
+            raise TaskFailed(f"no critic could finish: {why}")
 
         drafts = [self._with_real_evidence(note.findings) if note else [] for note in notes]
         batches = [batch for batch in drafts if batch]
@@ -222,7 +224,7 @@ class _Critique:
 
     def _remember(self, findings: list[Finding]) -> None:
         """Give every finding its number, and put what was learned on record."""
-        for finding in findings:
+        for place, finding in enumerate(findings, start=1):
             if finding.number:
                 issue = self.record.find(finding.number)
                 issue.finding = as_draft(finding)
@@ -231,6 +233,7 @@ class _Critique:
                 issue = self.record.add(finding)
                 issue.note(self.version)
                 finding.number, finding.since = issue.number, self.version
+            issue.place = place
 
     def _models(self) -> str:
         critics = self.context.runtime.model
@@ -335,6 +338,7 @@ class _Critique:
                 self.unfinished.append((name, wanted))
             else:
                 self.not_examined.append(f"{covered}: {error}.")
+                self.failures.add(str(error))
             return None
         if quick:
             self.not_examined.append(f"{covered}: only a quick look, to stay within the budget.")
@@ -384,6 +388,9 @@ class _Critique:
             if verdict is not None and verdict.ruling is Ruling.OVERSTATED:
                 # The skeptic may only make a finding less urgent.
                 finding.level = max(finding.level, verdict.level, key=lambda level: level.rank)
+            # It may also only make a finding less certain, and what nobody tested is not certain.
+            tested = Confidence.MEDIUM if verdict is None else verdict.confidence
+            finding.confidence = max(finding.confidence, tested, key=lambda sure: sure.rank)
             kept.append(finding)
         return kept
 
@@ -403,9 +410,13 @@ class _Critique:
                 self.context.budget.remaining_usd,
             )
         except TaskFailed as error:
-            self.not_examined.append(f"Findings may repeat each other: {error}.")
+            gap = "Findings may repeat each other, and were not compared to find the most urgent"
+            self.not_examined.append(f"{gap}: {error}.")
             return findings
         self.case_against = overlaps.case_against.strip()
+        for place, number in reversed(list(enumerate(overlaps.order, start=1))):
+            if 1 <= number <= len(findings):
+                findings[number - 1].place = place
         return join(findings, overlaps)
 
     def _strict_enough(self, findings: list[Finding]) -> list[Finding]:
@@ -440,10 +451,17 @@ class _Critique:
 
 
 def rank(findings: list[Finding]) -> list[Finding]:
+    """By level, then by the comparison of all findings. The rest only settles what that left."""
     categories = list(Category)
     return sorted(
         findings,
-        key=lambda f: (f.level.rank, f.confidence.rank, categories.index(f.category), f.title),
+        key=lambda f: (
+            f.level.rank,
+            f.place or len(findings) + 1,
+            f.confidence.rank,
+            categories.index(f.category),
+            f.title,
+        ),
     )
 
 
@@ -468,6 +486,7 @@ def join(findings: list[Finding], overlaps: Overlaps) -> list[Finding]:
         first = known[0] if known else members[0]
         others = [finding for finding in members if finding is not first]
         lead = first.model_copy(deep=True)
+        lead.place = min((m.place for m in members if m.place), default=0)
         if members[0].level is not first.level:
             lead.level, lead.was = members[0].level, first.was or first.level
         for other in others:

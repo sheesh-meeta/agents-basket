@@ -17,7 +17,6 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from .evidence import check_evidence
 from .models import (
-    Confidence,
     DraftFinding,
     EvidenceKind,
     Finding,
@@ -66,6 +65,7 @@ class Issue(_Model):
     code_was_removed: bool = Field(
         default=False, description="It was fixed by removing the quoted code, which could return."
     )
+    place: int = Field(default=0, description="Where it came in the latest ranking.")
     history: list[Event] = Field(default_factory=list)
 
     def note(self, version: int, text: str = "") -> None:
@@ -300,7 +300,7 @@ def record_page(record: Record) -> str:
             lines += [f"{earlier} earlier versions are in `{RECORD_FOLDER}`.", ""]
 
     waiting = sorted(
-        record.with_state(State.OPEN), key=lambda i: (i.finding.level.rank, _doubt(i), i.number)
+        record.with_state(State.OPEN), key=lambda i: (i.finding.level.rank, i.place, i.number)
     )
     lines += [f"## Open ({len(waiting)})", ""]
     if waiting:
@@ -351,10 +351,6 @@ def record_page(record: Record) -> str:
         "",
     ]
     return "\n".join(lines)
-
-
-def _doubt(issue: Issue) -> int:
-    return list(Confidence).index(issue.finding.confidence)
 
 
 def _story(issue: Issue) -> list[str]:

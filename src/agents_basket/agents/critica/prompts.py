@@ -56,6 +56,12 @@ Levels:
 - fix_later: costs time or clarity, but is not dangerous.
 - optional: a better way worth weighing. Leaving it as it is would be fine.
 
+Confidence says how sure you are that the problem is real, not how bad it is:
+- high: you followed it through the code, or searched for what is missing, and nothing prevents it.
+- medium: the evidence is there, but it depends on something you could not see, such as settings, \
+load or another system.
+- low: it looks wrong, but you did not confirm it.
+
 Trace how code is used before you call it broken. Look at callers, configuration and tests. Report \
 one finding for one underlying cause, even when it shows up in many places. Do not report what a \
 formatter would fix. If the project map names the only files that findings are wanted about, \
@@ -76,6 +82,9 @@ Rule on every finding:
 - overstated: the problem is real but less urgent. Give the level the evidence supports.
 - refuted: it is wrong, does not apply here, or the evidence does not show it.
 
+Give your own confidence that the problem is real: high if you confirmed it in the source, medium \
+if it depends on something you cannot see, low if you could neither confirm nor disprove it.
+
 Give the reason in one or two sentences, and say what you checked. Do not add new findings.\
 """
 
@@ -88,6 +97,13 @@ a topic but need different changes are separate problems. For example, a missing
 feature and a bug in that feature are separate. When in doubt, keep them apart.
 
 Findings that have a `record` number were already known. Never group two of those together.
+
+Next, put all the findings in the order in which the author should fix them. Each critic saw only \
+part of the picture, so compare the findings with each other. Weigh these, the first one most:
+1. How much harm it does to the goal of the project and the people who use it.
+2. How likely that is in normal use.
+3. Whether other fixes depend on this one.
+4. If two are still equal, the one with less effort goes first.
 
 Then give your verdict on the project as it stands. Judge it by its own goal, not by a goal you \
 would prefer. Name the one strength most worth protecting, then what most stands between the \

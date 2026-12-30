@@ -142,9 +142,11 @@ decide what the agent cannot change:
 3. **Criticize.** Four specialists work in parallel, each on two of the eight categories. If there is
    a record, a fifth task checks the earlier findings again. A specialist that runs out of money gets
    a short second try, and the report says so.
-4. **Challenge.** A skeptic goes back to the source and tries to disprove each finding.
-5. **Combine.** Joins findings that one change would resolve, and sums up the case in a sentence.
-6. **Rank.** Orders what is left from "fix now" to "optional".
+4. **Challenge.** A skeptic goes back to the source and tries to disprove each finding. It can lower
+   its urgency or confidence, but never raise them.
+5. **Combine.** Joins findings that one change would resolve, compares all of them to decide what to
+   fix first, and gives a verdict.
+6. **Rank.** Sorts by level, from "fix now" to "optional", and by that comparison within a level.
 
 Before step 4, code checks that every quote really is in the project and corrects its line number.
 A finding whose quotes are all missing is dropped. The report names anything that could not be

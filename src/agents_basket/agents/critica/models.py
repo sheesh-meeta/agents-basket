@@ -172,6 +172,7 @@ class Verdict(_Model):
     finding: int = Field(description="The number of the finding.")
     ruling: Ruling
     level: Level = Field(description="The level the evidence supports.")
+    confidence: Confidence = Field(description="How sure you are that the problem is real.")
     reason: str
 
 
@@ -184,6 +185,9 @@ class Finding(DraftFinding):
     also_raised_as: list[Category] = Field(default_factory=list)
     includes: list[str] = Field(
         default_factory=list, description="Titles of findings about the same problem, joined here."
+    )
+    place: int = Field(
+        default=0, exclude=True, description="Its place when all were compared. 0 if they were not."
     )
     number: int = Field(default=0, description="Stays the same in later critiques, if recorded.")
     since: int | None = Field(default=None, description="The version that first raised it.")
@@ -225,6 +229,7 @@ class SameProblem(_Model):
 
 class Overlaps(_Model):
     groups: list[SameProblem] = Field(description="Empty if every finding is a separate problem.")
+    order: list[int] = Field(description="The numbers of all findings, the first to fix first.")
     case_against: str = Field(
         description="Your verdict: its one strength most worth protecting, then the strongest "
         "honest case against it, in at most two sentences and 45 words."

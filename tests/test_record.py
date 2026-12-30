@@ -151,12 +151,16 @@ def test_a_known_finding_absorbs_a_repeat(project):
         draft("Known in other words", level=Level.FIX_NOW, line=5, text="CREATE TABLE"),
         answers=[answer(1, "still_there"), answer(2, "still_there")],
         combine=Overlaps(
-            groups=[{"findings": [1, 2]}, {"findings": [1, 3]}], case_against="It leaks."
+            groups=[{"findings": [1, 2]}, {"findings": [1, 3]}],
+            order=[2, 1, 3],
+            case_against="It leaks.",
         ),
     )
     absorbed = next(f for f in critique.findings if f.includes)
     assert (absorbed.level, absorbed.was) == (Level.FIX_NOW, Level.FIX_SOON)
     assert len(states(project)) == 2
+    page = (project / "CRITICA.md").read_text()
+    assert page.index("| 1 | ") < page.index("| 2 | \U0001f7e0")
     assert "> It leaks." in (project / "CRITICA.md").read_text()
 
 

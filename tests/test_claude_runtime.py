@@ -151,3 +151,15 @@ def test_a_thorough_task_makes_the_model_think_longer(tmp_path):
     runtime = ClaudeRuntime("claude-haiku-5-5")
     assert runtime.options(task, 1.0).effort == "medium"
     assert runtime.options(replace(task, thorough=True), 1.0).effort == "high"
+
+
+def test_a_model_that_never_answers_is_given_up(tmp_path, monkeypatch):
+    async def silent(**_):
+        await asyncio.sleep(60)
+        yield
+
+    monkeypatch.setattr("agents_basket.core.claude_runtime.query", silent)
+    task = ModelTask("test", "Answer.", "Go.", Answer, tmp_path)
+    with pytest.raises(TaskFailed, match="took longer") as failure:
+        asyncio.run(ClaudeRuntime("claude-haiku-5-5", max_seconds=0.05).run(task, 0.5))
+    assert failure.value.cost_usd == 0.5

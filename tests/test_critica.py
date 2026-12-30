@@ -562,3 +562,24 @@ def test_documents_and_other_categories_need_no_close_reading(tmp_path):
         runtime = ScriptedRuntime()
         criticize(runtime, record=False, **request)
         assert not close_tasks(runtime)
+
+
+def test_parts_are_read_side_by_side_once_their_price_is_known(tmp_path):
+    class Runtime(ScriptedRuntime):
+        now = most = 0
+
+        async def run(self, task, limit_usd):
+            if not task.name.startswith("read "):
+                return await super().run(task, limit_usd)
+            self.now += 1
+            self.most = max(self.most, self.now)
+            await asyncio.sleep(0.01)
+            self.now -= 1
+            return await super().run(task, limit_usd)
+
+    runtime, said = Runtime(cost=0.005), []
+    context = RunContext(runtime, Budget(1.0), said.append)
+    request = CritiqueRequest(target=big_project(tmp_path, files=10), record=False)
+    asyncio.run(Critica().run(request, context))
+    assert runtime.most == 6
+    assert "Read 20 of 20 parts." in said

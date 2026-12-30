@@ -60,7 +60,7 @@ PART_LINES = 500
 """How much code one close reading covers. With more, a model starts to skim."""
 LEAST_CLOSE_SHARE = 0.09
 """A close reading does not start with less of the budget than this, as it could not finish."""
-CLOSE_READERS = 3
+CLOSE_READERS = 6
 """How many work at the same time."""
 CLOSE_CATEGORIES = (Category.CORRECTNESS, Category.SECURITY, Category.EFFICIENCY)
 MAX_BATCH = 8
@@ -323,44 +323,57 @@ class _Critique:
         files.sort(key=lambda path: core.index(path) if path in core else len(core))
         parts = parts_of(files, self.source)
         waiting = [(part, again) for again in (False, True) for part in parts]
-        self._progress(f"Reading {len(files)} source files line by line")
+        self._progress(
+            f"Reading {len(files)} source files line by line, in {len(parts)} parts, twice if the "
+            "budget allows. This can take several minutes"
+        )
         least = self.budget_usd * LEAST_CLOSE_SHARE
         pool = self.budget_usd * CLOSE_SHARE
         findings: list[DraftFinding] = []
         unread: dict[str, None] = {}
-        finished = 0
+        total, done, finished, usable = len(waiting), 0, 0, True
+        dearest = 0.0
 
-        async def reader() -> None:
-            nonlocal pool, finished
-            while waiting and pool >= least:
+        async def read(part: Part, again: bool, limit: float) -> None:
+            nonlocal pool, least, dearest, done, finished, usable
+            context = self.context.child(limit)
+            task = ModelTask(
+                name="read again" if again else "read closely",
+                instructions=prompts.close_instructions(
+                    wanted, self.request.strictness, self.request.min_level, again
+                ),
+                prompt=prompts.with_code(brief, part.code),
+                output_type=CloseNotes,
+                workspace=self.source.folder,
+                thorough=True,
+            )
+            try:
+                notes = await context.ask(task, limit)
+            except TaskFailed as error:
+                if not again:
+                    unread.update(dict.fromkeys(part.files))
+                self.failures.add(str(error))
+                usable = usable and bool(error.cost_usd)
+            else:
+                finished += 1
+                findings.extend(f for f in notes.findings if f.category in wanted)
+                # Now that the price of a part is known, less has to be held back for each.
+                dearest = max(dearest, context.budget.spent_usd)
+                least = min(self.budget_usd * LEAST_CLOSE_SHARE, 3 * dearest)
+            pool += limit - context.budget.spent_usd
+            done += 1
+            self._progress(f"Read {done} of {total} parts")
+
+        running: set[asyncio.Task[None]] = set()
+        while running or (waiting and usable and pool >= least):
+            while waiting and usable and pool >= least and len(running) < CLOSE_READERS:
                 limit = max(least, pool / len(waiting))
                 part, again = waiting.pop(0)
                 pool -= limit
-                context = self.context.child(limit)
-                task = ModelTask(
-                    name="read again" if again else "read closely",
-                    instructions=prompts.close_instructions(
-                        wanted, self.request.strictness, self.request.min_level, again
-                    ),
-                    prompt=prompts.with_code(brief, part.code),
-                    output_type=CloseNotes,
-                    workspace=self.source.folder,
-                    thorough=True,
-                )
-                try:
-                    notes = await context.ask(task, limit)
-                except TaskFailed as error:
-                    if not again:
-                        unread.update(dict.fromkeys(part.files))
-                    self.failures.add(str(error))
-                    if not error.cost_usd:
-                        return  # The model cannot be used, so more tries would not help.
-                else:
-                    finished += 1
-                    findings.extend(f for f in notes.findings if f.category in wanted)
-                pool += limit - context.budget.spent_usd
-
-        await asyncio.gather(*(reader() for _ in range(CLOSE_READERS)))
+                running.add(asyncio.create_task(read(part, again, limit)))
+            finished_now, running = await asyncio.wait(running, return_when=asyncio.FIRST_COMPLETED)
+            for task in finished_now:
+                task.result()
         unread.update(
             dict.fromkeys(path for part, again in waiting if not again for path in part.files)
         )

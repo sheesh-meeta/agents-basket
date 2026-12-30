@@ -4,7 +4,7 @@ Run Critica on `evals/critica/sample_project`, then:
 
     uv run python evals/critica/score.py critica-report/critique.json
 
-For another project, add its list of known bugs, such as `evals/critica/real_projects/koa.json`.
+For another project, add the path of its list of known bugs, in the form of `expected.json`.
 
 A finding counts as catching a flaw when its evidence points at the flaw's lines and its text uses
 one of the flaw's words. An order is only called wrong when one flaw is clearly more urgent.

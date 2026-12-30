@@ -188,18 +188,6 @@ and to be harder. For an important decision, use `--model claude-sonnet-5-6 --bu
 On a real project of about 7,800 lines, `claude-opus-5-6` cost $3.93 and raised 22 findings. The
 first four were tried in a browser or a test, and all four were real.
 
-Real projects are a harder test. `evals/critica/real_projects` lists bugs in older versions of two
-open source libraries, all fixed by their maintainers later and all reproduced first. Critica sees
-only the older version:
-
-    git clone https://github.com/koajs/koa ../koa
-    git -C ../koa checkout a82feec
-    uv run critica ../koa --no-record --out koa-report
-    uv run python evals/critica/score.py koa-report/critique.json evals/critica/real_projects/koa.json
-
-These lists hold only what has been fixed since. A finding that matches none of them can still be
-real, so judge those by hand.
-
 ## Add an agent
 
 An agent has a `name`, a `description` and a `run` method that takes a typed request and a

@@ -191,9 +191,16 @@ and to be harder. For an important decision, use `--model claude-sonnet-5-6 --bu
 On a real project of about 7,800 lines, `claude-opus-5-6` cost $3.93 and raised 22 findings. The
 first four were tried in a browser or a test, and all four were real.
 
-A fairer test is an old version of a real library, with bugs that its authors fixed later. On one of
-about 2,900 lines, Haiku found 9 of 24 such bugs for $0.21, before the second reading was added. At
-least 3 of its 30 findings were wrong. Use Critica alongside tests and a human review, not instead.
+A fairer test is an old version of a real library, with bugs that its authors fixed later. Haiku ran
+once on each of two:
+
+| Size | Cost | Known bugs caught | Findings | Shown to be wrong |
+| --- | --- | --- | --- | --- |
+| About 2,900 lines | $0.21 | 9 of 24 | 30 | 3 |
+| About 4,200 lines | $0.33 | 9 of 32 | 35 | 2 |
+
+In the second one, the authors also fixed 11 other problems that Critica raised. Not every finding
+could be tested. It still misses most bugs, so use it alongside tests and a human review, not instead.
 
 ## Add an agent
 

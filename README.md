@@ -16,8 +16,9 @@ You need Python 3.11 or later, [uv](https://docs.astral.sh/uv/) and an API key f
     export ANTHROPIC_API_KEY=...
     critica path/to/project
 
-The target can also be a GitHub link or a design document:
+The target can also be one code file in a git project, a GitHub link or a design document:
 
+    critica path/to/project/src/api.py
     critica https://github.com/owner/repo
     critica design.md --objective "Cut missed appointments by half"
 
@@ -83,6 +84,45 @@ both.
       critica accept 4 --because "Only one clinic uses this" --project path/to/project
 
 - After a rewrite or a new goal, `critica restart` archives the record and begins again.
+
+### Use it on pull requests
+
+The GitHub Action criticizes the files that a pull request changes. It posts the list of findings
+as one comment, and the full critique in the run's summary.
+
+**Your API key pays for each run**, so set a budget. Save the key as a repository secret named
+`ANTHROPIC_API_KEY`, then add `.github/workflows/critica.yml`:
+
+    name: Critica
+    on: pull_request
+    permissions:
+      contents: read
+      pull-requests: write
+    concurrency:
+      group: critica-${{ github.ref }}
+      cancel-in-progress: true
+    jobs:
+      critica:
+        runs-on: ubuntu-latest
+        steps:
+          - uses: actions/checkout@v4
+            with:
+              fetch-depth: 0
+          - uses: sheesh-meeta/agents-basket@v0.2.0
+            with:
+              anthropic-api-key: ${{ secrets.ANTHROPIC_API_KEY }}
+              budget: "0.25"
+
+| Input | Use |
+| --- | --- |
+| `anthropic-api-key` | Required. Without it, as in pull requests from forks, the run is skipped |
+| `budget` | Stop near this many US dollars. The default is 0.25 |
+| `model` | The default is `claude-haiku-5-5` |
+| `min-level` | Leave out less urgent findings. The default is `fix-later` |
+| `path` | Only this file, folder or pattern |
+| `comment` | `false` for no comment. The default is `true` |
+
+Findings do not fail the check. Every push to the pull request starts a new run.
 
 ### Use it from another agent
 

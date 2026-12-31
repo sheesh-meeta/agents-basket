@@ -72,6 +72,10 @@ class SourceError(Exception):
     """The target cannot be read."""
 
 
+class NothingChanged(SourceError):
+    """No file to report on has changed since the given commit."""
+
+
 @dataclass
 class ProjectMap:
     is_document: bool
@@ -87,17 +91,23 @@ class ProjectMap:
     """The files that findings may be about. None means all of them."""
 
     def source_files(self) -> list[str]:
-        """The project's own code, without tests, examples, type stubs and generated files."""
+        """The project's own code, without tests, examples, type stubs and generated files.
+
+        If only such files were chosen, they are what the user wants to have read."""
         wanted = self.files if self.chosen is None else self.chosen
-        return [
+        code = [
             path
             for path in sorted(wanted)
-            if PurePosixPath(path).suffix.lower() in CODE_SUFFIXES
-            and self.files[path]
-            and not _is_test(path)
+            if PurePosixPath(path).suffix.lower() in CODE_SUFFIXES and self.files[path]
+        ]
+        own = [
+            path
+            for path in code
+            if not _is_test(path)
             and not SIDE_FOLDERS.intersection(PurePosixPath(path.lower()).parts[:-1])
             and not path.endswith((".d.ts", ".min.js"))
         ]
+        return own if own or self.chosen is None else code
 
     def describe(self) -> str:
         if self.is_document:
@@ -168,7 +178,10 @@ def open_source(
         if origin.is_file():
             if origin.suffix.lower() not in DOCUMENT_SUFFIXES:
                 kinds = ", ".join(sorted(DOCUMENT_SUFFIXES))
-                raise SourceError(f"A single file must be a design document ({kinds}).")
+                raise SourceError(
+                    f"A single file must be a design document ({kinds}). For a code file, give its "
+                    "project as the target and the file as the path to report on."
+                )
             project = _copy(origin.parent, [origin.name], copy, is_document=True)
         elif origin.is_dir():
             project = _copy(origin, _list_files(origin), copy, is_document=False)
@@ -179,7 +192,7 @@ def open_source(
         if since is not None:
             changed = _changed_since(since, origin, copy, project)
             if not changed:
-                raise SourceError(f"No readable file has changed since {since}.")
+                raise NothingChanged(f"No readable file has changed since {since}.")
             project.chosen = changed
         if paths:
             project.chosen = [
@@ -188,13 +201,30 @@ def open_source(
                 if any(_matches(path, wanted) for wanted in paths)
             ]
             if not project.chosen:
-                raise SourceError(f"No file to report on matches {', '.join(paths)}.")
+                error = SourceError if since is None else NothingChanged
+                raise error(f"No file to report on matches {', '.join(paths)}.")
         yield Source(copy, project)
 
 
 def _matches(path: str, wanted: str) -> bool:
     wanted = wanted.strip().removeprefix("./").rstrip("/")
-    return wanted in ("", ".") or path.startswith(f"{wanted}/") or fnmatchcase(path, wanted)
+    return (
+        wanted in ("", ".", path)  # A name such as [id].ts is also a pattern, so compare it first.
+        or path.startswith(f"{wanted}/")
+        or fnmatchcase(path, wanted)
+    )
+
+
+def project_of(file: Path) -> tuple[Path, str] | None:
+    """The git project that a code file is in, and the file's path there."""
+    if file.suffix.lower() in DOCUMENT_SUFFIXES or not file.is_file():
+        return None
+    file = file.resolve()
+    done = _git(["git", "-C", str(file.parent), "rev-parse", "--show-toplevel"])
+    if done.returncode != 0:
+        return None
+    root = Path(done.stdout.removesuffix("\n")).resolve()
+    return (root, file.relative_to(root).as_posix()) if file.is_relative_to(root) else None
 
 
 def current_commit(folder: Path) -> str:

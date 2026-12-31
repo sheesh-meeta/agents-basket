@@ -197,3 +197,13 @@ def test_keys_written_in_code_never_reach_the_copy(tmp_path):
         assert "sk-learn" in text
         assert text.splitlines()[5].startswith("TOKEN")
         assert "looks like a real key" in source.map.describe()
+
+
+def test_chosen_tests_are_read_but_not_next_to_other_code(tmp_path):
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "app.py").write_text("x = 1")
+    (tmp_path / "tests" / "test_app.py").write_text("x = 1")
+    with open_source(str(tmp_path), ["tests"]) as source:
+        assert source.map.source_files() == ["tests/test_app.py"]
+    with open_source(str(tmp_path), ["*.py"]) as source:
+        assert source.map.source_files() == ["app.py"]

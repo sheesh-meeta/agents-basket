@@ -106,6 +106,10 @@ Group findings only when the same change would resolve all of them. Findings tha
 a topic but need different changes are separate problems. For example, a missing test for a \
 feature and a bug in that feature are separate. When in doubt, keep them apart.
 
+The pairs listed under "Quote the same lines" need a decision each. Two critics often describe one \
+defect in other words, or name its cause and its effect: that is the same problem. Two different \
+defects in the same lines are not.
+
 Findings that have a `record` number were already known. Never group two of those together.
 
 Next, put all the findings in the order in which the author should fix them. Each critic saw only \
@@ -386,7 +390,9 @@ def with_findings(facts: str, findings: list[DraftFinding]) -> str:
     return f"{facts}\n\nFindings to test:\n{list_findings(findings)}"
 
 
-def to_combine(objective: str, findings: Sequence[Finding]) -> str:
+def to_combine(
+    objective: str, findings: Sequence[Finding], pairs: Sequence[tuple[int, int]] = ()
+) -> str:
     known = [
         {"finding": place, "record": finding.number}
         for place, finding in enumerate(findings, start=1)
@@ -394,7 +400,7 @@ def to_combine(objective: str, findings: Sequence[Finding]) -> str:
     ]
     return (
         f"Goal of the project:\n{objective}\n\nFindings:\n{list_findings(findings)}\n\n"
-        f"Already known:\n{json.dumps(known)}"
+        f"Already known:\n{json.dumps(known)}\n\nQuote the same lines:\n{json.dumps(pairs)}"
     )
 
 

@@ -716,3 +716,30 @@ def test_money_that_is_left_pays_for_more_rounds_while_they_find_something(tmp_p
     assert looks(0) == 1
     assert looks(1) == 2
     assert looks(9) == 3
+
+
+def test_findings_that_quote_the_same_lines_get_a_decision_each():
+    runtime = ScriptedRuntime(
+        criticize_upkeep=notes(
+            draft("The cause", Category.TESTS, line=4, text="CREATE TABLE"),
+            draft("The effect", Category.TESTS, line=4, text="CREATE TABLE"),
+            draft("Another defect", Category.TESTS, line=4, text="CREATE TABLE"),
+            draft("Elsewhere", Category.TESTS, line=30, text="LIKE '%{name}%'"),
+        ),
+        combine=Overlaps(
+            pairs=[
+                {"findings": [1, 2], "change": "Same", "same_problem": True},
+                {"findings": [1, 3], "change": "Two", "same_problem": False},
+                # 2 has already joined 1, so 3 does not follow it.
+                {"findings": [2, 3], "change": "Same", "same_problem": True},
+            ],
+            groups=[],
+            order=[],
+            case_against="",
+        ),
+    )
+    critique = criticize(runtime, focus=["tests"])
+    assert len(critique.findings) == 3
+    assert [f.includes for f in critique.findings if f.includes] == [["The effect"]]
+    prompt = next(task.prompt for task, _ in runtime.tasks if task.name == "combine")
+    assert prompt.endswith("Quote the same lines:\n[[1, 2], [1, 3], [2, 3]]")

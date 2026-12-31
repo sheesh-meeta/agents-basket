@@ -1,0 +1,88 @@
+name: Critica
+description: Criticizes the files that a pull request changes, and ranks what to fix first.
+author: sheesh-meeta
+branding:
+  icon: search
+  color: orange
+
+inputs:
+  anthropic-api-key:
+    description: Your Anthropic API key, from a secret. Runs are billed to it.
+    required: true
+  budget:
+    description: Stop near this many US dollars.
+    default: "0.25"
+  model:
+    description: The Claude model.
+    default: claude-haiku-5-5
+  min-level:
+    description: Leave out findings less urgent than fix-now, fix-soon, fix-later or optional.
+    default: fix-later
+  path:
+    description: Only findings about this file, folder or pattern.
+    default: ""
+  comment:
+    description: Post the findings as one comment, updated on every run.
+    default: "true"
+
+runs:
+  using: composite
+  steps:
+    - if: inputs.anthropic-api-key == ''
+      shell: bash
+      run: echo "::notice title=Critica::Skipped, because there is no API key."
+
+    - if: inputs.anthropic-api-key != ''
+      uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      with:
+        enable-cache: false
+
+    # Inputs go through the environment, so that none of them can be run as a command.
+    - if: inputs.anthropic-api-key != ''
+      shell: bash
+      env:
+        ANTHROPIC_API_KEY: ${{ inputs.anthropic-api-key }}
+        BUDGET: ${{ inputs.budget }}
+        MODEL: ${{ inputs.model }}
+        MIN_LEVEL: ${{ inputs.min-level }}
+        ONLY: ${{ inputs.path }}
+        BASE: ${{ github.event.pull_request.base.sha }}
+        PACKAGE: ${{ github.action_path }}
+        REPORT: ${{ runner.temp }}/critica-report
+      run: |
+        rm -rf "$REPORT"
+        cd "$RUNNER_TEMP"  # So that no setting in the project changes what is installed.
+        uvx --python 3.11 --from "$PACKAGE" critica "$GITHUB_WORKSPACE" --no-record \
+          --out "$REPORT" --budget="$BUDGET" --model="$MODEL" --min-level="$MIN_LEVEL" \
+          ${ONLY:+--path="$ONLY"} ${BASE:+--since="$BASE"}
+        if [ -f "$REPORT/critique.md" ]; then
+          head -c 1000000 "$REPORT/critique.md" >> "$GITHUB_STEP_SUMMARY"
+        fi
+
+    - if: inputs.anthropic-api-key != '' && inputs.comment == 'true' && github.event.pull_request
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        NUMBER: ${{ github.event.pull_request.number }}
+        REPORT: ${{ runner.temp }}/critica-report
+      run: |
+        [ -f "$REPORT/critique.md" ] || exit 0
+        mark="<!-- critica -->"
+        run="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+        {
+          echo "$mark"
+          # Everything before the details. The links there lead nowhere in a comment, and an @ would
+          # notify whoever has that name.
+          sed '/^## /,$d; /^Target: /d' "$REPORT/critique.md" | head -c 60000 \
+            | sed -E 's/\[([0-9]+)\]\(#finding-[0-9]+\)/\1/; s/@/@\xE2\x80\x8B/g' || true
+          printf '\n[Read the full critique](%s)\n' "$run"
+        } > "$REPORT/comment.md"
+        comments="repos/$GITHUB_REPOSITORY/issues"
+        earlier=$(gh api --paginate "$comments/$NUMBER/comments" --jq \
+          ".[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"$mark\"))) | .id" \
+          | head -n 1) || true
+        if [ -n "$earlier" ]; then
+          gh api -X PATCH "$comments/comments/$earlier" -F body=@"$REPORT/comment.md" > /dev/null
+        else
+          gh api "$comments/$NUMBER/comments" -F body=@"$REPORT/comment.md" > /dev/null
+        fi || echo "::warning title=Critica::Could not comment. The job needs pull-requests: write."

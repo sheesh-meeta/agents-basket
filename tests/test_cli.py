@@ -1,4 +1,5 @@
 import argparse
+import subprocess
 
 import pytest
 
@@ -62,3 +63,30 @@ def test_a_failed_run_says_what_it_cost(tmp_path, capsys, monkeypatch):
     message = capsys.readouterr().err
     assert "Using claude-haiku-5-5. Stops near $1.00." in message
     assert "it broke" in message and "\nAbout $1.00 was spent." in message
+
+
+def test_one_code_file_limits_the_critique_to_it(tmp_path, capsys):
+    subprocess.run(["git", "init", "-q", tmp_path], check=True)
+    (tmp_path / "app").mkdir()
+    for name in ("[id].ts", "other.ts"):
+        (tmp_path / "app" / name).write_text("let x = 1")
+    assert cli.main([str(tmp_path / "app" / "[id].ts"), "--dry-run"]) == 0
+    chosen = capsys.readouterr().out.split("Read the others for context:\n")[1].split("\nFiles:")[0]
+    assert chosen == "app/[id].ts"
+
+
+def test_a_code_file_without_a_project_is_refused(tmp_path, capsys):
+    (tmp_path / "a.py").write_text("x = 1")
+    assert cli.main([str(tmp_path / "a.py"), "--dry-run"]) == 1
+    assert "give its project" in capsys.readouterr().err
+
+
+def test_no_changes_is_not_a_failure(tmp_path, capsys):
+    git = ["git", "-C", tmp_path, "-c", "user.name=a", "-c", "user.email=a@example.com"]
+    subprocess.run(["git", "init", "-q", tmp_path], check=True)
+    (tmp_path / "a.py").write_text("x = 1")
+    subprocess.run([*git, "add", "."], check=True)
+    subprocess.run([*git, "commit", "-qm", "one"], check=True)
+    assert cli.main([str(tmp_path), "--since", "HEAD", "--dry-run"]) == 0
+    assert "nothing to criticize" in capsys.readouterr().out
+    assert cli.main([str(tmp_path), "--path", "typo.py", "--dry-run"]) == 1

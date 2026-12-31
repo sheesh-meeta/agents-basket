@@ -1,4 +1,4 @@
-"""Critica: a strict, well-meant challenge to a software project or design."""
+"""Critica criticizes a software project or design, and ranks what to fix first."""
 
 from .agent import Critica
 from .models import Category, Critique, CritiqueRequest, Finding, Level, Stage, Strictness

@@ -19,7 +19,7 @@ from .record import accept, restart
 from .report import count_findings, progress, to_markdown, to_table
 from .source import RECORD_FILE, REPORT_FOLDER, SourceError, open_source
 
-# On the sample project this caught as much as a model that cost about eleven times more.
+# The cheapest model. On the sample project it caught as much as a dearer one.
 DEFAULT_MODEL = "claude-haiku-5-5"
 DEFAULT_BUDGET_USD = 1.0
 SHORT_NAMES = ", ".join(name.lower() for name in Category.__members__)
@@ -34,7 +34,7 @@ def dollars(text: str) -> float:
 
 
 def _categories(text: str) -> list[Category]:
-    """Categories separated by commas, each by the start of its name or of a word in it."""
+    """Parse categories separated by commas. The start of a name, or of a word in it, is enough."""
     found = []
     for word in text.split(","):
         name = word.strip().lower().replace("-", "_").replace(" ", "_")
@@ -175,7 +175,7 @@ def main(arguments: list[str] | None = None) -> int:
             with open_source(request.target, request.paths, request.since) as source:
                 print(source.map.describe())
             return 0
-        # Find out now, not after paying for the run, if the reports cannot be written.
+        # Check that the reports can be written before paying for the run.
         options.out.mkdir(parents=True, exist_ok=True)
         print(f"Using {options.model}. Stops near ${options.budget:.2f}.", file=sys.stderr)
         context = RunContext(

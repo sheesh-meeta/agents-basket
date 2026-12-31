@@ -1,4 +1,4 @@
-"""What goes into Critica, what comes out, and what its steps pass to each other."""
+"""The data that goes into Critica, comes out, and passes between its steps."""
 
 from __future__ import annotations
 
@@ -78,7 +78,7 @@ class CritiqueRequest(_Model):
     stage: Stage | None = None
     strictness: Strictness = Strictness.STRICT
 
-    # Filters. All are optional, and they combine.
+    # Filters. Optional, and can be combined.
     focus: list[Category] = Field(default_factory=list, description="Empty means everything.")
     skip: list[Category] = Field(default_factory=list, description="Categories to leave out.")
     paths: list[str] = Field(
@@ -188,7 +188,7 @@ class CriticNotes(_Model):
 
 
 class Traced(_Model):
-    """A function, value or resource that was followed step by step."""
+    """A case that a close reader checked."""
 
     what: str = Field(description="Its name in the code.")
     case: str = Field(description="The input or state most likely to break it, in a few words.")
@@ -253,7 +253,7 @@ class Rechecks(_Model):
 
 
 class Settled(_Model):
-    """An earlier finding that needs no more work."""
+    """An earlier finding that was fixed or accepted."""
 
     number: int
     title: str

@@ -1,4 +1,4 @@
-"""Writes a critique for people: Markdown, and a short table for the terminal."""
+"""Writes a critique as Markdown, and as a short table for the terminal."""
 
 from __future__ import annotations
 
@@ -57,14 +57,14 @@ def to_markdown(critique: Critique) -> str:
 
 
 def by_level(critique: Critique) -> list[tuple[Level, list[tuple[int, Finding]]]]:
-    """The numbered findings of each level that has any, most urgent first."""
+    """The findings by level, most urgent first. Empty levels are left out."""
     numbered = [(finding.number, finding) for finding in critique.findings]
     groups = [(level, [pair for pair in numbered if pair[1].level is level]) for level in Level]
     return [(level, findings) for level, findings in groups if findings]
 
 
 def to_table(critique: Critique, width: int) -> str:
-    """The findings as one line each, for the terminal."""
+    """The findings for the terminal, one per line."""
     rows = [
         (str(f.number), f.level.title, f.effort.value, " ".join(f.title.split()))
         for f in critique.findings
@@ -112,7 +112,7 @@ def closing_notes(critique: Critique) -> list[str]:
 
 
 def place(finding: DraftFinding) -> str:
-    """Where to look first. Empty if the finding is not about one file."""
+    """The first place to look. Empty if the finding is not about one file."""
     for item in finding.evidence:
         if item.path:
             return f"{item.path}:{item.line}" if item.line else item.path
@@ -120,7 +120,7 @@ def place(finding: DraftFinding) -> str:
 
 
 def labels(finding: Finding) -> list[str]:
-    """What to know about a finding besides its urgency. Doubts are named, certainty is not."""
+    """A finding's details besides its urgency. Confidence is shown only if it is not high."""
     named = [finding.category.title, f"{finding.effort.value} effort"]
     if finding.confidence is not Confidence.HIGH:
         named.append(f"{finding.confidence.value} confidence")
@@ -181,7 +181,7 @@ def _evidence(item: Evidence) -> list[str]:
     if item.kind is EvidenceKind.OBSERVATION:
         place = f"`{item.path}`: " if item.path else ""
         return [f"{place}{item.text}", ""]
-    # The quote comes from the project, so its own backticks must not end the block early.
+    # Backticks in the quote must not end the block early.
     longest = max((len(run) for run in re.findall(r"`+", item.text)), default=0)
     fence = "`" * max(3, longest + 1)
     return [f"`{item.path}:{item.line}`", "", fence, item.text.strip("\n"), fence, ""]

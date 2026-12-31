@@ -1,7 +1,7 @@
 """Offers Critica to other agents over the Model Context Protocol (MCP).
 
-A critique takes minutes, and many MCP clients give up on a tool call after one. So one tool starts
-a critique, and another waits a little and says how it is going.
+A critique takes minutes, but many clients stop waiting after one. So one tool starts it and another
+reports on it.
 """
 
 from __future__ import annotations
@@ -31,7 +31,7 @@ from .source import RECORD_FILE, RECORD_FOLDER, SourceError
 
 DEFAULT_TOTAL_USD = 3.0
 WAIT_SECONDS = 40
-"""Shorter than the 60 seconds after which several clients stop waiting for a tool."""
+"""Several clients stop waiting for a tool after 60 seconds."""
 
 INSTRUCTIONS = """\
 Critica looks for the strongest honest case against a software project or design, and ranks \
@@ -94,7 +94,7 @@ def build_server(
     judge_model: str | None = None,
     wait_seconds: float = WAIT_SECONDS,
 ) -> MCPServer:
-    """A server whose owner decides the model, the spending and which folders can be read."""
+    """Make a server. Its owner sets the model, the spending and the folder that can be read."""
     root = root.resolve()
     total = Budget(total_usd)
     runs: dict[str, _Run] = {}
@@ -205,7 +205,7 @@ def build_server(
         if not run.task.done():
             run.task.cancel()
             await asyncio.wait([run.task])
-            # The cost of the interrupted steps is unknown, so count all they were allowed.
+            # The cost of interrupted steps is unknown, so count their full limit.
             run.budget.charge(run.budget.remaining_usd)
         return _progress(run)
 
@@ -213,7 +213,7 @@ def build_server(
 
 
 def _allowed(target: str, root: Path) -> str:
-    """Agents choose the target, so keep them inside the folder that the owner chose."""
+    """Refuse a target outside the folder that the owner chose."""
     if "://" in target:
         return target
     path = (root / Path(target).expanduser()).resolve()

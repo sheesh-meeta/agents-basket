@@ -1,7 +1,6 @@
-"""Turns a target into a clean, read-only copy to criticize, plus a map of what is in it.
+"""Copies the readable part of a target, and lists what is in it.
 
-Critica works on a copy so that ignored files, secrets and links that point outside the
-project never come within its reach.
+The copy leaves out ignored files, secrets, and links that point outside the project.
 """
 
 from __future__ import annotations
@@ -28,12 +27,12 @@ SKIPPED_FOLDERS = {
     ".git", ".hg", ".svn", ".venv", "venv", "node_modules", "__pycache__", REPORT_FOLDER,
     RECORD_FOLDER,
 }  # fmt: skip
-"""Never the author's own work, whatever git says. An earlier report would sway a new one."""
+"""Always skipped. An earlier report would influence a new one."""
 GENERATED_FOLDERS = SKIPPED_FOLDERS | {
     ".idea", ".tox", ".mypy_cache", ".pytest_cache", ".ruff_cache", ".next", ".gradle", "dist",
     "build", "target",
 }  # fmt: skip
-"""Usually generated. Skipped only when there is no git to say which files matter."""
+"""Usually generated. Skipped only if the project does not use git."""
 SECRET_NAMES = (
     ".env", ".env.*", "*.pem", "*.key", "*.p12", "*.pfx", "*.jks", "id_rsa*", "id_ed25519*",
     ".npmrc", ".pypirc", ".netrc", ".htpasswd", "credentials.json", "service-account*.json",
@@ -48,7 +47,7 @@ SIDE_FOLDERS = {
     "benchmark", "benchmarks", "bench", "demo", "docs", "example", "examples", "fixtures",
     "third_party", "vendor",
 }  # fmt: skip
-"""Code in these is not what the project runs on."""
+"""Folders whose code is not part of the running project."""
 SAFE_ENV_ENDINGS = (".example", ".sample", ".template", ".dist")
 KNOWN_SECRETS = re.compile(
     rb"sk-ant-[\w-]{20,}|sk-(?:proj-)?[A-Za-z0-9_-]{32,}|[sr]k_live_[A-Za-z0-9]{16,}"
@@ -56,7 +55,7 @@ KNOWN_SECRETS = re.compile(
     rb"|\b(?:AKIA|ASIA)[A-Z0-9]{16}\b|AIza[\w-]{35}|npm_[A-Za-z0-9]{36}"
     rb"|(?<=PRIVATE KEY-----)[A-Za-z0-9+/=\s\\]{60,}(?=-----END)"
 )
-"""Keys with a recognizable shape. They are removed from the copy before a model can see them."""
+"""Keys with a known shape. They are removed from the copy."""
 SECRET_MARK = b"[a secret was here, removed by Critica]"
 MANIFESTS = {
     "package.json", "pyproject.toml", "requirements.txt", "setup.py", "go.mod", "Cargo.toml",
@@ -79,7 +78,7 @@ class ProjectMap:
     files: dict[str, int] = field(default_factory=dict)
     """Readable files and their number of lines."""
     withheld: list[str] = field(default_factory=list)
-    """Files that look like secrets. Their names are known but their content is not copied."""
+    """Files that look like secrets. Only their names are kept."""
     skipped: list[str] = field(default_factory=list)
     """Files that are binary, too large, or links."""
     redacted: list[str] = field(default_factory=list)
@@ -152,7 +151,7 @@ class Source:
 def open_source(
     target: str, paths: Sequence[str] = (), since: str | None = None
 ) -> Iterator[Source]:
-    """Copy the readable part of `target` to a temporary folder for as long as it is needed.
+    """Copy the readable part of `target` to a temporary folder, and delete it afterwards.
 
     `paths` and `since` choose which files to report on. The others are copied too, for context.
     """
@@ -207,8 +206,7 @@ def current_commit(folder: Path) -> str:
 def _changed_since(ref: str, origin: Path, copy: Path, project: ProjectMap) -> list[str]:
     """Files that differ from where the current branch left `ref`, committed or not.
 
-    `git diff` can start programs that the project's own git settings name, so this compares the
-    hashes that git stored with the content of the copy instead.
+    This compares hashes, because `git diff` can start programs named in the project's git settings.
     """
     git = ["git", "-C", str(origin)]
     commit = _git(
@@ -257,7 +255,7 @@ def _clone(link: str, destination: Path) -> Path:
 
 
 def _list_files(folder: Path) -> list[str]:
-    # The project may be hostile, so stop its own git settings from starting a program.
+    # The project may be hostile. Stop its git settings from starting programs.
     listing = _git(
         ["git", "-c", "core.fsmonitor=false", "-C", str(folder)]
         + ["ls-files", "-z", "--cached", "--others", "--exclude-standard"]

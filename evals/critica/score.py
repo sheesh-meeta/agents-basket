@@ -6,10 +6,8 @@ Run Critica on `evals/critica/sample_project`, then:
 
 For another project, add the path of its list of known bugs, in the form of `expected.json`.
 
-A finding counts as catching a flaw when its evidence points at the flaw's lines and its text uses
-one of the flaw's words. An order is only called wrong when one flaw is clearly more urgent.
-A finding that only shares the lines is listed for you to judge. This is a
-rough check, so read the matches as well as the totals.
+A finding catches a flaw when it quotes the flaw's lines and uses one of its words. A finding that
+only shares the lines is listed for you to judge. The check is rough, so read the matches too.
 """
 
 from __future__ import annotations

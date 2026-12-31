@@ -1,7 +1,7 @@
 """Reading the source code itself, line by line and use by use.
 
-Left to choose what to open, a model may look at very little. Here code decides what is read, so
-that every line is seen, or the critique says which files were not.
+A model that chooses what to open may read very little. Here code decides, so every line is read or
+the critique names the files that were not.
 """
 
 from __future__ import annotations
@@ -116,7 +116,7 @@ class Reader:
         )
 
     def _by_use(self, uses: list[Use], core_files: list[str]) -> list[Job]:
-        """Uses that the same file carries out are followed together, as they may collide."""
+        """Group uses that share a main file, since they may affect each other."""
         known, main = self.source.map.files, set(self.files)
         groups: dict[str, list[tuple[Use, list[str]]]] = {}
         for use in uses[:MAX_USES]:

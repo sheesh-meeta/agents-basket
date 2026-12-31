@@ -14,7 +14,7 @@ LINE_NUMBER = re.compile(r"^\s*\d+(?:\t|→)", re.MULTILINE)
 
 
 def check_evidence(finding: DraftFinding, source: Source) -> DraftFinding | None:
-    """Keep only evidence that is really there, with corrected lines. None if nothing is left."""
+    """Keep only quotes found in the project, with corrected lines. None if none is left."""
     checked = [good for item in finding.evidence if (good := _check(item, source)) is not None]
     return finding.model_copy(update={"evidence": checked}) if checked else None
 
@@ -35,18 +35,18 @@ def _check(item: Evidence, source: Source) -> Evidence | None:
 
 
 def _project_path(path: str, source: Source) -> str:
-    """Models sometimes give the full path of the copy, or start with './'."""
+    """Remove a leading './' or the path of the copy, which models sometimes add."""
     return path.strip().removeprefix(f"{source.folder}/").removeprefix("./").rstrip("/")
 
 
 def find_quote(quote: str, file: Path, near: int) -> int | None:
-    """The line where the quote starts, ignoring differences in spacing."""
+    """The line where the quote starts. Spacing is ignored."""
     text = file.read_text(encoding="utf-8", errors="replace")
     wanted = " ".join(quote.split())
     if len(wanted) < MIN_QUOTE_LENGTH:
         return None
 
-    # Join all words with single spaces and remember where each line begins in the result.
+    # Join all words with single spaces, and note where each line begins.
     starts: list[int] = []
     numbers: list[int] = []
     pieces: list[str] = []
@@ -62,7 +62,7 @@ def find_quote(quote: str, file: Path, near: int) -> int | None:
 
     found = _lines(flat, wanted, starts, numbers)
     if not found:
-        # The file viewer shows line numbers, which can end up in a copied quote.
+        # A copied quote can contain the line numbers that the model was shown.
         without_numbers = " ".join(LINE_NUMBER.sub("", quote).split())
         if len(without_numbers) >= MIN_QUOTE_LENGTH:
             found = _lines(flat, without_numbers, starts, numbers)

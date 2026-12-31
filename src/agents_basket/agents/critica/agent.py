@@ -1,4 +1,4 @@
-"""Critica's steps: map, understand, criticize, challenge, combine, rank."""
+"""Runs Critica's steps: map, understand, criticize, challenge, combine, rank."""
 
 from __future__ import annotations
 
@@ -54,16 +54,16 @@ CRITICIZE_SHARE = 0.25
 CLOSE_SHARE = 0.37
 CHALLENGE_SHARE = 0.15
 COMBINE_SHARE = 0.05
-"""Shares of the budget. What a step leaves over goes to reading more code, then to challenging."""
+"""Shares of the budget. Unspent money goes to reading more code, then to challenging."""
 
 QUICK_SHARE = 0.5
-"""How much of what is left a second, short try may use. Challenging needs the other half."""
+"""The share of the unspent money for a short second try. Challenging needs the rest."""
 
 MAX_BATCH = 8
-"""How many findings one skeptic tests."""
+"""The most findings that one skeptic tests."""
 
 MAX_EVIDENCE = 4
-"""How much evidence a finding keeps after others were joined to it."""
+"""The most quotes that a combined finding keeps."""
 
 
 class Critica:
@@ -191,19 +191,19 @@ class _Critique:
             followed=self.reader.followed,
             model=self._models(),
             budget_usd=self.budget_usd,
-            critica_version=version("agents-basket"),
+            critica_version=version("critica"),
             cost_usd=round(self._spent(), 4),
         )
 
     def _covers(self, issue: Issue) -> bool:
-        """Whether an earlier finding is inside the filters. The others are left as they are."""
+        """Whether the filters include an earlier finding. The others stay unchanged."""
         chosen = self.source.map.chosen
         return issue.finding.category in self.request.categories and (
             chosen is None or any(item.path in chosen for item in issue.finding.evidence)
         )
 
     async def _recheck(self, earlier: list[Issue], limit_usd: float) -> list[Finding]:
-        """Settle each earlier finding, and return the ones that are open."""
+        """Check each earlier finding, and return the ones still open."""
         asked = [issue for issue in earlier if issue.state is not State.FIXED]
         answers: dict[int, Recheck] = {}
         if asked:
@@ -244,7 +244,7 @@ class _Critique:
         return still_open
 
     def _remember(self, findings: list[Finding]) -> None:
-        """Give every finding its number, and put what was learned on record."""
+        """Number the findings and update the record."""
         for place, finding in enumerate(findings, start=1):
             if finding.number:
                 issue = self.record.find(finding.number)
@@ -269,7 +269,7 @@ class _Critique:
         self.context.progress(f"{message}.")
 
     def _scope(self) -> list[str]:
-        """The filters in use, so that a partial critique never looks like a full one."""
+        """The filters in use, for the report."""
         request = self.request
         scope = []
         if request.focus or request.skip:
@@ -304,7 +304,7 @@ class _Critique:
             return None
 
     def _specialists(self) -> list[tuple[str, list[Category]]]:
-        """Each critic's name and the categories it should cover in this run."""
+        """Each specialist's name and its categories in this run."""
         focus = self.request.categories
         chosen = [
             (specialist.name, [category for category in specialist.categories if category in focus])
@@ -313,7 +313,7 @@ class _Critique:
         return [(name, wanted) for name, wanted in chosen if wanted]
 
     async def _list_uses(self) -> list[Use]:
-        """What the project lets people do, as a checklist for reading the code by use."""
+        """List what the project lets people do, for reading the code use by use."""
         if not self.reader.has_work:
             return []
         try:
@@ -333,7 +333,7 @@ class _Critique:
         return listed.uses
 
     async def _look_quickly(self, brief: str) -> list[CriticNotes | None]:
-        """A short second try for critics that ran out of money, whose work would else be lost."""
+        """Give critics that ran out of money a short second try."""
         again, self.unfinished = self.unfinished, []
         if not again:
             return []
@@ -429,7 +429,7 @@ class _Critique:
             if verdict is not None and verdict.ruling is Ruling.OVERSTATED:
                 # The skeptic may only make a finding less urgent.
                 finding.level = max(finding.level, verdict.level, key=lambda level: level.rank)
-            # It may also only make a finding less certain, and what nobody tested is not certain.
+            # It may only lower confidence. An untested finding is never highly certain.
             tested = Confidence.MEDIUM if verdict is None else verdict.confidence
             finding.confidence = max(finding.confidence, tested, key=lambda sure: sure.rank)
             kept.append(finding)
@@ -492,7 +492,7 @@ class _Critique:
 
 
 def rank(findings: list[Finding]) -> list[Finding]:
-    """By level, then by the comparison of all findings. The rest only settles what that left."""
+    """Sort by level, then by the comparison of all findings, then by the tie-breakers below."""
     categories = list(Category)
     return sorted(
         findings,
@@ -513,7 +513,7 @@ def _covered(categories: list[Category]) -> str:
 def join(findings: list[Finding], overlaps: Overlaps) -> list[Finding]:
     """Turn each group into one finding, carrying the evidence of the others.
 
-    That is the one already on record, if there is one, so that it keeps its number."""
+    A finding already on record is the one kept, so its number stays."""
     joined: list[Finding] = []
     used: set[int] = set()
     for group in overlaps.groups:
@@ -523,7 +523,7 @@ def join(findings: list[Finding], overlaps: Overlaps) -> list[Finding]:
         members = rank([findings[n - 1] for n in numbers])
         known = [finding for finding in members if finding.number]
         if len(known) > 1:
-            continue  # Two numbers on record stay two findings.
+            continue  # Never join two findings that are both on record.
         first = known[0] if known else members[0]
         others = [finding for finding in members if finding is not first]
         lead = first.model_copy(deep=True)

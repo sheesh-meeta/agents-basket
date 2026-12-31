@@ -1,7 +1,7 @@
 """Critica's memory of a project: what it found, what was fixed, and what the author accepted.
 
-It lives in the project, so it travels with the code. `.critica/record.json` is the memory itself,
-and `CRITICA.md` shows it to people. Only this module writes them. The model never does.
+The project holds `.critica/record.json` for the next run and `CRITICA.md` for people. Only this
+module writes them, never the model.
 """
 
 from __future__ import annotations
@@ -35,7 +35,7 @@ MARK = "<!-- Written by Critica. Changes made here are overwritten. -->"
 SHOWN_VERSIONS = 5
 SHOWN_FIXES = 10
 REMEMBERED_FOR = 10
-"""Fixed findings are forgotten after this many versions, so that the record stays small."""
+"""Fixed findings are forgotten after this many versions."""
 
 
 class State(StrEnum):
@@ -56,7 +56,7 @@ class Event(_Model):
 
 
 class Issue(_Model):
-    """One problem, followed over time under the same number."""
+    """One problem, with the same number in every version."""
 
     number: int
     state: State = State.OPEN
@@ -130,7 +130,7 @@ def as_draft(finding: DraftFinding) -> DraftFinding:
 
 
 def open_record(folder: Path) -> Record:
-    """Read the record, or start one. Fails if it could not be saved later."""
+    """Read the record, or start one. Fails if it cannot be saved."""
     if (folder / RECORD_FOLDER).is_symlink() or not os.access(folder, os.W_OK):
         raise SourceError(f"Critica cannot keep its record in {folder}. Use --no-record.")
     file = folder / RECORD_FOLDER / "record.json"
@@ -157,7 +157,7 @@ def save_record(record: Record, folder: Path) -> None:
 
 
 def _replace(file: Path, text: str) -> None:
-    """Swap the file in one step. If it is a link, this replaces the link, not what it leads to."""
+    """Replace the file in one step. A link is replaced, not followed."""
     with NamedTemporaryFile(
         "w", encoding="utf-8", dir=file.parent, prefix=".critica-", delete=False
     ) as new:
@@ -167,7 +167,7 @@ def _replace(file: Path, text: str) -> None:
 
 
 def accept(folder: Path, number: int, reason: str) -> Issue:
-    """The author decides to live with a finding. Later critiques test whether the reason holds."""
+    """Accept a finding. Later critiques test whether the reason still holds."""
     record = open_record(folder)
     issue = record.find(number)
     if issue.state is State.FIXED:
@@ -180,7 +180,7 @@ def accept(folder: Path, number: int, reason: str) -> Issue:
 
 
 def restart(folder: Path) -> Path | None:
-    """Put the record away and begin again at version 1. Returns where the old one went."""
+    """Archive the record and begin again at version 1. Returns the path of the archive."""
     record = open_record(folder)
     if not record.versions:
         return None
@@ -194,9 +194,9 @@ def restart(folder: Path) -> Path | None:
 
 
 def settle(issue: Issue, answer: Recheck | None, source: Source, version: int) -> str:
-    """Decide what an earlier finding is now. The model proposes, and the source has to agree.
+    """Update the state of an earlier finding. The model proposes, and the source must confirm.
 
-    Nothing is closed or reopened on the model's word alone. Returns a note for the report.
+    Returns a note for the report.
     """
     quotes = [item for item in issue.finding.evidence if item.kind is EvidenceKind.QUOTE]
     there = check_evidence(issue.finding.model_copy(update={"evidence": quotes}), source)
@@ -282,7 +282,7 @@ def close_version(
 
 
 def record_page(record: Record) -> str:
-    """The record as Markdown: where the project stands, and how it got there."""
+    """The record as Markdown, for `CRITICA.md`."""
     lines = [MARK, "", "# Critica's record of this project", ""]
     if record.versions and record.versions[-1].case_against:
         lines += [f"> {' '.join(record.versions[-1].case_against.split())}", ""]
@@ -324,7 +324,7 @@ def record_page(record: Record) -> str:
         for issue in waiting:
             finding = issue.finding
             if finding.level not in (Level.FIX_NOW, Level.FIX_SOON) and len(issue.history) < 2:
-                continue  # The table says enough about what can wait.
+                continue  # Less urgent findings appear only in the table.
             lines += folded(
                 f"{issue.number}. {finding.title}",
                 [finding.impact, "", f"**Fix:** {finding.what_to_do}", "", *_story(issue)],
@@ -354,7 +354,7 @@ def record_page(record: Record) -> str:
 
 
 def _story(issue: Issue) -> list[str]:
-    """How the finding changed, if it did."""
+    """How the finding changed. Empty if it did not."""
     if len(issue.history) < 2:
         return []
     told = [

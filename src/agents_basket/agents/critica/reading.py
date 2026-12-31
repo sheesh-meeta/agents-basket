@@ -23,6 +23,9 @@ USE_LINES = 1500
 """How much code comes with a group of uses. The model can open the rest."""
 USES_TOGETHER = 4
 MAX_USES = 24
+FIRST_LINES = (PART_LINES // 2, PART_LINES, PART_LINES // 4)
+"""Where the first piece of a long file ends, in each round of looking once more. The borders move,
+so that what was at the edge of a part gets to the middle."""
 READERS = 6
 """How many work at the same time."""
 LEAST_SHARE = 0.09
@@ -85,6 +88,10 @@ class Reader:
         self.usable = True
         self.findings: list[DraftFinding] = []
         self.followed: list[Traced] = []
+        self.checked: list[tuple[set[str], Traced]] = []
+        """The same, with the files that were being read."""
+        self.rounds = 0
+        self.known_before = 0
         self.failures: set[str] = set()
 
     @property
@@ -100,13 +107,11 @@ class Reader:
             key=lambda path: core_files.index(path) if path in core_files else len(core_files)
         )
         parts = parts_of(self.files, self.source)
-        # Other borders, so that what was at the edge of a part is now in the middle.
-        shifted = parts_of(self.files, self.source, first=PART_LINES // 2)
         self.waiting = [
             *(Job(Way.LINES, part) for part in parts),
             *self._by_use(uses, core_files),
             *(Job(Way.FLOWS, part) for part in parts),
-            *(Job(Way.ONCE_MORE, part) for part in shifted),
+            *self._next_round(),
         ]
         self.total = len(self.waiting)
         self.context.progress(
@@ -114,6 +119,25 @@ class Reader:
             f"in {self.total} steps at most. The budget decides how many. This can take several "
             "minutes."
         )
+
+    def _next_round(self) -> list[Job]:
+        first = FIRST_LINES[self.rounds]
+        self.rounds += 1
+        return [Job(Way.ONCE_MORE, p) for p in parts_of(self.files, self.source, first=first)]
+
+    def _look_further(self) -> bool:
+        """Plan another round, as long as the last one still found something."""
+        titles = len({finding.title for finding in self.findings})
+        fruitful, self.known_before = titles > self.known_before, titles
+        if not fruitful or self.rounds == len(FIRST_LINES):
+            return False
+        self.waiting = self._next_round()
+        self.total += len(self.waiting)
+        self.context.progress(
+            "There is money left, so looking for cases that nobody checked, in "
+            f"{len(self.waiting)} more steps at most."
+        )
+        return True
 
     def _by_use(self, uses: list[Use], core_files: list[str]) -> list[Job]:
         """Group uses that share a main file, since they may affect each other."""
@@ -168,6 +192,7 @@ class Reader:
                 self.finished += 1
                 self.findings += [f for f in notes.findings if f.category in self.wanted]
                 self.followed += notes.traced
+                self.checked += [(set(job.part.files), traced) for traced in notes.traced]
                 self.context.progress(f"Finished {self.finished} of {self.total} steps.")
                 # Now that the price is known, less has to be held back for each.
                 self.dearest_usd = max(self.dearest_usd, context.budget.spent_usd)
@@ -190,6 +215,9 @@ class Reader:
                 first += job.way is Way.LINES
                 running.add(asyncio.create_task(work(job, limit)))
             if not running:
+                done_all = not (self.waiting or later or self.given_up)
+                if done_all and self.has_work and self.least_usd <= pool and self._look_further():
+                    continue
                 break
             done, running = await asyncio.wait(running, return_when=asyncio.FIRST_COMPLETED)
             for task in done:
@@ -199,6 +227,9 @@ class Reader:
     def _task(self, job: Job) -> ModelTask[CloseNotes]:
         brief = self.brief
         if job.way > Way.USES:
+            files = set(job.part.files)
+            checked = {(t.what, t.case): t for seen, t in self.checked if seen & files}
+            brief = prompts.with_checked(brief, list(checked.values()))
             brief = prompts.with_known(brief, list(dict.fromkeys(f.title for f in self.findings)))
         prompt = (
             prompts.with_uses(brief, job.uses, job.part.code)

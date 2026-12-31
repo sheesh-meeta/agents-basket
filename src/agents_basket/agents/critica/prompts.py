@@ -14,6 +14,7 @@ from .models import (
     Level,
     Stage,
     Strictness,
+    Traced,
     Understanding,
     Use,
 )
@@ -297,8 +298,8 @@ how much it matters. Open other files to follow something further.\
 
 ONCE_MORE = """\
 Others have already gone through this code, and what they found is listed as already on record. \
-They missed things. Do not go over the same cases. For each function, think of what they are \
-likely to have taken for granted, and check that.\
+They missed things. For each function, look at which cases they checked, think of what they are \
+likely to have taken for granted, and check that instead.\
 """
 
 
@@ -358,6 +359,19 @@ def with_known(brief: str, known: Sequence[str]) -> str:
     return (
         f"{brief}\n\nThese problems are already on record. Do not report them again, even in "
         f"other words:\n{listed}"
+    )
+
+
+def with_checked(brief: str, checked: Sequence[Traced]) -> str:
+    if not checked:
+        return brief
+    listed = "\n".join(
+        f"- {t.what}: {t.case} ({'judged fine' if t.holds else 'a problem'})" for t in checked
+    )
+    return (
+        f"{brief}\n\nOthers have already checked these cases in the same files. Spend your time on "
+        "other cases. Return to one of these only if you have a reason to think that it was judged "
+        f"wrongly:\n{listed}"
     )
 
 

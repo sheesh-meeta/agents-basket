@@ -676,3 +676,43 @@ def test_a_later_look_cuts_long_files_in_other_places(tmp_path):
             for n in (500, 250)
         ]
     assert starts == [["1", "501", "1001"], ["1", "251", "751"]]
+
+
+def test_later_readings_are_told_which_cases_were_checked(tmp_path):
+    (tmp_path / "far.py").write_text("z = 1\n" * 500)
+    fine = Traced(what="visit", case="empty name", holds=True)
+    runtime = ScriptedRuntime(cost=0.01, read_closely=CloseNotes(traced=[fine], findings=[]))
+    criticize(runtime, target=big_project(tmp_path))
+    tasks = close_tasks(runtime)
+    assert not any("empty name" in t.prompt for t, _ in tasks if t.name == "read closely")
+    later = [t.prompt for t, _ in tasks if t.name in ("read again", "read once more")]
+    assert later and all(prompt.count("- visit: empty name (judged fine)") == 1 for prompt in later)
+
+
+def test_money_that_is_left_pays_for_more_rounds_while_they_find_something(tmp_path):
+    class Finder(ScriptedRuntime):
+        """Finds something new in each of the first `rounds` looks."""
+
+        def __init__(self, rounds, **answers):
+            super().__init__(**answers)
+            self.left = rounds
+
+        async def run(self, task, limit_usd):
+            reply = await super().run(task, limit_usd)
+            if task.name != "read once more" or not self.left:
+                return reply
+            self.left -= 1
+            title = f"New {self.left}"
+            new = draft(title, Category.CORRECTNESS, path="m0.py", line=1, text="x1 = 0")
+            return Reply(CloseNotes(traced=[], findings=[new]), reply.cost_usd)
+
+    project = big_project(tmp_path, files=1)
+
+    def looks(rounds):
+        runtime = Finder(rounds, cost=0.001)
+        criticize(runtime, target=project, record=False)
+        return [task.name for task, _ in runtime.tasks].count("read once more")
+
+    assert looks(0) == 1
+    assert looks(1) == 2
+    assert looks(9) == 3

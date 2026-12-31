@@ -1,4 +1,4 @@
-"""Writes a critique as one HTML page that can be filtered and needs no internet connection."""
+"""Writes a critique as one HTML page with filters. It works offline."""
 
 from __future__ import annotations
 
@@ -14,10 +14,10 @@ from .report import LEVEL_MEANING, by_level, closing_notes, labels, progress
 
 
 def to_html(critique: Critique) -> str:
-    """Everything in a critique can come from the criticized project, so all of it is escaped."""
+    """A critique can contain text from the criticized project, so everything is escaped."""
     style = _asset("page.css")
     script = _asset("page.js")
-    # Only this exact script may run, so markup that slipped through could still do nothing.
+    # Only this exact script may run, in case some markup was not escaped.
     policy = (
         f"default-src 'none'; style-src 'sha256-{_hash(style)}'; "
         f"script-src 'sha256-{_hash(script)}'; base-uri 'none'; form-action 'none'"
@@ -89,7 +89,7 @@ def _hash(text: str) -> str:
 
 
 def _prose(text: str) -> str:
-    """Escaped text, with `code` between backticks shown as code."""
+    """Escape text, and show `code` in backticks as code."""
     return re.sub(r"`([^`]+)`", r"<code>\1</code>", escape(text))
 
 

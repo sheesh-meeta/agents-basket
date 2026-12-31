@@ -67,7 +67,7 @@ class ClaudeRuntime:
                         result = message
         except TimeoutError as error:
             if result is None:
-                # What it spent is unknown, so count all that it was allowed to spend.
+                # The cost is unknown, so count the full limit.
                 minutes = round(self.max_seconds / 60)
                 raise TaskFailed(f"it took longer than {minutes} minutes", limit_usd) from error
         except (ClaudeSDKError, OSError) as error:
@@ -90,7 +90,7 @@ class ClaudeRuntime:
 
 
 def _is_prose(result: ResultMessage) -> bool:
-    """It finished, but gave up on the format and answered in plain text."""
+    """Whether the model answered in plain text instead of the asked format."""
     return not result.is_error and result.subtype == "success" and result.stop_reason != "refusal"
 
 

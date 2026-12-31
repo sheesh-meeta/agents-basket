@@ -1,4 +1,4 @@
-"""What the critic's steps are told."""
+"""The instructions for each step."""
 
 from __future__ import annotations
 
@@ -333,7 +333,7 @@ def combine_instructions() -> str:
 
 
 def brief(request: CritiqueRequest, project: ProjectMap) -> str:
-    """The facts every step starts from."""
+    """The facts that every step gets."""
     parts = []
     if request.objective:
         parts.append(f"Objective, as stated by the author:\n{request.objective}")

@@ -1,7 +1,7 @@
 """The boundary between the agents and whichever framework runs the model.
 
-Agents describe a piece of work as a `ModelTask`. A `ModelRuntime` carries it out. To move to
-another framework, write another `ModelRuntime`. Agents do not change.
+Agents describe work as a `ModelTask`, and a `ModelRuntime` carries it out. To change the framework,
+write another `ModelRuntime`.
 """
 
 from __future__ import annotations

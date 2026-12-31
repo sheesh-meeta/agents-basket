@@ -1,4 +1,4 @@
-"""The shape that every agent has, so that any agent can call any other."""
+"""The interface that every agent has, so that one can call another."""
 
 from __future__ import annotations
 
@@ -35,7 +35,7 @@ class RunContext:
     async def ask(self, task: ModelTask[T], limit_usd: float) -> T:
         """Run a model task and charge its cost to the budget, also when it fails.
 
-        An answer in the wrong form is usually bad luck, so that gets one more try."""
+        An answer in the wrong format gets one more try."""
         try:
             return await self._ask_once(task, limit_usd)
         except TaskFailed as error:

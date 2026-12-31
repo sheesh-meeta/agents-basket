@@ -191,7 +191,7 @@ class _Critique:
             followed=self.reader.followed,
             model=self._models(),
             budget_usd=self.budget_usd,
-            critica_version=version("agents-basket"),
+            critica_version=version("critica"),
             cost_usd=round(self._spent(), 4),
         )
 

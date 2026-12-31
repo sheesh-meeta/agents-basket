@@ -1,12 +1,24 @@
 [project]
-name = "agents-basket"
+name = "critica"
 version = "0.1.0"
-description = "A basket of agents, each solving a different problem"
+description = "A strict critic for software projects and designs that tells you what to fix first"
 readme = "README.md"
 requires-python = ">=3.11"
 license = "MIT"
 license-files = ["LICENSE"]
+keywords = ["code-review", "software-design", "ai-agent", "claude", "mcp"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Programming Language :: Python :: 3",
+    "Topic :: Software Development :: Quality Assurance",
+]
 dependencies = ["pydantic>=2.8", "claude-agent-sdk>=0.2.205,<0.3", "mcp>=2.4,<3"]
+
+[project.urls]
+Repository = "https://github.com/sheesh-meeta/agents-basket"
+Issues = "https://github.com/sheesh-meeta/agents-basket/issues"
 
 [project.scripts]
 critica = "agents_basket.agents.critica.cli:main"
@@ -21,6 +33,9 @@ build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/agents_basket"]
+
+[tool.hatch.build.targets.sdist]
+only-include = ["src"]
 
 [tool.ruff]
 line-length = 100

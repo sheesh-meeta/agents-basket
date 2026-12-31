@@ -12,16 +12,14 @@ project but never runs or changes your code.
 You need Python 3.11 or later, [uv](https://docs.astral.sh/uv/) and an API key from the
 [Claude Console](https://platform.claude.com/). Runs are billed to that key.
 
-    git clone https://github.com/sheesh-meeta/agents-basket
-    cd agents-basket
-    uv sync
+    uv tool install critica
     export ANTHROPIC_API_KEY=...
-    uv run critica path/to/project
+    critica path/to/project
 
 The target can also be a GitHub link or a design document:
 
-    uv run critica https://github.com/owner/repo
-    uv run critica design.md --objective "Cut missed appointments by half"
+    critica https://github.com/owner/repo
+    critica design.md --objective "Cut missed appointments by half"
 
 ### Results
 
@@ -69,8 +67,8 @@ Filters limit what is reported, and can be combined:
 The categories are `objective`, `architecture`, `structure`, `correctness`, `security`,
 `efficiency`, `tests` and `operations`.
 
-    uv run critica . --focus tests
-    uv run critica . --since main --min-level fix-soon
+    critica . --focus tests
+    critica . --since main --min-level fix-soon
 
 ### Record
 
@@ -82,9 +80,9 @@ both.
   finding reopens.
 - You can accept a finding and say why. It comes back only if the reason stops being true:
 
-      uv run critica accept 4 --because "Only one clinic uses this" --project path/to/project
+      critica accept 4 --because "Only one clinic uses this" --project path/to/project
 
-- After a rewrite or a new goal, `uv run critica restart` archives the record and begins again.
+- After a rewrite or a new goal, `critica restart` archives the record and begins again.
 
 ### Use it from another agent
 
@@ -92,7 +90,7 @@ both.
 Claude Code, run this in the project to criticize:
 
     claude mcp add --env ANTHROPIC_API_KEY=$ANTHROPIC_API_KEY --transport stdio critica \
-        -- uv run --project /path/to/agents-basket critica-mcp
+        -- uvx --from critica critica-mcp
 
 This saves your key in Claude Code's settings on your computer. Then ask, for example, "use critica
 on this project, only the tests".
@@ -102,9 +100,8 @@ Other clients take the same command, usually as JSON:
     {
       "mcpServers": {
         "critica": {
-          "command": "uv",
-          "args": ["run", "--project", "/path/to/agents-basket", "critica-mcp",
-                   "--root", "/path/to/project"],
+          "command": "uvx",
+          "args": ["--from", "critica", "critica-mcp", "--root", "/path/to/project"],
           "env": {"ANTHROPIC_API_KEY": "..."}
         }
       }
@@ -144,6 +141,9 @@ with reasons, and the cases that were checked.
 
 ## Develop
 
+    git clone https://github.com/sheesh-meeta/agents-basket
+    cd agents-basket
+    uv sync
     uv run pytest
     uv run ruff check . && uv run ruff format --check .
 
@@ -153,7 +153,8 @@ seven planted flaws:
     uv run critica evals/critica/sample_project --no-record
     uv run python evals/critica/score.py critica-report/critique.json
 
-Changes reach `main` through a pull request.
+Changes reach `main` through a pull request. To release, raise `version` in `pyproject.toml`, run
+`uv lock`, merge, then publish a GitHub release with a tag such as `v0.1.0`.
 
 To add an agent, make a package in `src/agents_basket/agents` with a class that has a `name`, a
 `description` and a `run` method. `run` takes a typed request and a `RunContext`, and returns a
@@ -166,4 +167,4 @@ file.
 
 ## License
 
-[MIT](LICENSE)
+[MIT](https://github.com/sheesh-meeta/agents-basket/blob/main/LICENSE)

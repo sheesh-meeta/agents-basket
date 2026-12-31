@@ -1,115 +1,103 @@
 # Agents basket
 
-A collection of agents, each solving a different problem. Some work alone. Others can call each
-other as parent and child.
-
-| Agent | What it does |
-| --- | --- |
-| [Critica](src/agents_basket/agents/critica) | Criticizes a software project or design and ranks what to improve first |
-
-## Set up
-
-You need Python 3.11 or later, [uv](https://docs.astral.sh/uv/) and an Anthropic API key from the
-[Claude Console](https://platform.claude.com/). Runs are billed to that key.
-
-    uv sync
-    export ANTHROPIC_API_KEY=...
+A collection of agents, each solving a different problem. The first is **Critica**.
 
 ## Critica
 
-A reviewer asks whether work is acceptable. Critica is a critic: it assumes the work can be better
-and looks for the strongest honest case against it, starting with whether it achieves its objective.
+Critica criticizes a software project or design and tells you what to fix first. It reads your
+project but never runs or changes your code.
 
+### Start
+
+You need Python 3.11 or later, [uv](https://docs.astral.sh/uv/) and an API key from the
+[Claude Console](https://platform.claude.com/). Runs are billed to that key.
+
+    git clone https://github.com/sheesh-meeta/agents-basket
+    cd agents-basket
+    uv sync
+    export ANTHROPIC_API_KEY=...
     uv run critica path/to/project
-    uv run critica https://github.com/owner/repo --stage production
-    uv run critica design.md --objective "Cut missed appointments by half" \
-        --constraints "Two developers, six weeks"
 
-It prints a short table and writes three files to `critica-report`:
+The target can also be a GitHub link or a design document:
 
-- `critique.html` for reading in a browser, with filters by urgency, category, effort and text
-- `critique.md` for reading as text or pasting into an issue
-- `critique.json` for programs
+    uv run critica https://github.com/owner/repo
+    uv run critica design.md --objective "Cut missed appointments by half"
 
-| Option | Use |
-| --- | --- |
-| `--objective` | What the project is meant to achieve. Without it, Critica infers one and says so |
-| `--constraints` | Anything that limits what is sensible, such as team size or expected load |
-| `--stage` | `prototype`, `growing` or `production` |
-| `--strictness` | `lenient`, `strict` (default) or `ruthless` |
-| `--budget` | Stop near this many US dollars. The default is 1. It is an estimate, not a hard limit |
-| `--model` | A Claude model. The default is `claude-haiku-5-5`, which is the cheapest |
-| `--judge-model` | Another model to test the findings, since it has other blind spots than the first |
-| `--out` | Where to write the reports |
-| `--dry-run` | List what Critica would look at, without using a model |
+### Results
 
-Each finding has one of four tags:
+Critica prints a summary and writes the same critique to `critica-report` in three forms:
+`critique.html` with filters, `critique.md` as text, and `critique.json` for programs.
 
-| Tag | Meaning |
+| Urgency | Meaning |
 | --- | --- |
 | Fix now | Breaks the goal, loses data or exposes users |
 | Fix soon | Will cause failures or block growth |
 | Fix later | Costs time or clarity, but is not dangerous |
-| Optional | A better way worth weighing. Fine to leave as it is |
+| Optional | A better way, fine to leave as it is |
 
-### Filters
+### Limits
 
-All are optional and can be combined. A filtered report says so at the top, and lists what the
-filters left out.
+- Critica misses bugs and is sometimes wrong. Use it alongside tests and human review.
+- A run stops near $1 by default. This is an estimate, not a hard limit. The default model covers
+  about 4,000 lines for that. Larger models cost much more.
+
+### Options
+
+| Option | Use |
+| --- | --- |
+| `--objective` | What the project should achieve. Without it, Critica infers one |
+| `--constraints` | Limits such as team size or expected load |
+| `--stage` | `prototype`, `growing` or `production`. Urgency is judged for this stage |
+| `--strictness` | `lenient`, `strict` (default) or `ruthless` |
+| `--budget` | Stop near this many US dollars. The default is 1 |
+| `--model` | The default is `claude-haiku-5-5`, the cheapest |
+| `--judge-model` | Another model to test the findings |
+| `--out` | Folder for the reports |
+| `--dry-run` | List what would be read, without using a model |
+| `--no-record` | Do not keep a record in the project |
+
+Filters limit what is reported, and can be combined:
 
 | Filter | Use |
 | --- | --- |
-| `--focus` | Only these categories, such as `tests,security`. Uses fewer model calls |
-| `--skip` | All categories except these |
-| `--path` | Only findings about a file, folder or pattern, such as `src/api` or `'*.sql'`. Can be repeated |
-| `--since` | Only findings about files changed since a git branch, tag or commit, such as `main` |
-| `--min-level` | Leave out anything less urgent than `fix-now`, `fix-soon`, `fix-later` or `optional` |
-| `--top` | Only this many findings, the most urgent ones |
+| `--focus`, `--skip` | Only these categories, or all except these |
+| `--path` | Only this file, folder or pattern, such as `src/api` or `'*.sql'`. Can be repeated |
+| `--since` | Only files changed since a git branch, tag or commit. Needs a local folder |
+| `--min-level` | Nothing less urgent than `fix-now`, `fix-soon`, `fix-later` or `optional` |
+| `--top` | Only this many findings, the most urgent first |
 
 The categories are `objective`, `architecture`, `structure`, `correctness`, `security`,
-`efficiency`, `tests` and `operations`. With `--path` and `--since`, Critica can still read the
-rest of the project for context.
+`efficiency`, `tests` and `operations`.
 
-    uv run critica . --focus tests                   # what is not tested, and should be
-    uv run critica . --since main --min-level fix-soon   # before you merge a branch
+    uv run critica . --focus tests
+    uv run critica . --since main --min-level fix-soon
 
-### Its memory
+### Record
 
-In a local project, Critica keeps a record that grows with every critique. `CRITICA.md` is for
-people: the versions so far, what is open, what you accepted and what was fixed. `.critica` holds
-the same for the next run. Commit both, so that the record travels with the code. Use `--no-record`
-to leave the project untouched.
+In a local project, Critica keeps `CRITICA.md` for people and `.critica` for its next run. Commit
+both.
 
-- **Findings keep their number.** Each run checks the earlier ones again and looks for new ones.
-- **Nothing closes without proof.** A finding counts as fixed only if its quoted code is gone, or if
-  a quote from the project shows the fix. If removed code comes back, the finding reopens.
-- **Your reasons are tested.** To live with a finding, say why:
+- A finding keeps its number from run to run.
+- It closes only when its quoted code is gone or a quote shows the fix. If the code comes back, the
+  finding reopens.
+- You can accept a finding and say why. It comes back only if the reason stops being true:
 
       uv run critica accept 4 --because "Only one clinic uses this" --project path/to/project
 
-  The choice is yours, so Critica does not argue with it. Later runs only check whether the reason is
-  still true. If the project shows that it is not, the finding comes back and says so.
-- **Urgency follows the project.** Give the `--stage` and levels are judged again for it, so what was
-  optional in a prototype can become "fix now" in production.
-
-The record is meant to last as long as the project. It stays short: `CRITICA.md` shows the last five
-versions and the ten latest fixes, and fixed findings are forgotten after ten more versions. After a
-rewrite, a new goal or a change of owner, run `critica restart`. It puts the old record away in
-`.critica` and begins again at version 1.
+- After a rewrite or a new goal, `uv run critica restart` archives the record and begins again.
 
 ### Use it from another agent
 
-`critica-mcp` offers Critica over the [Model Context Protocol](https://modelcontextprotocol.io),
-which Claude Code, Cursor, Codex and most agent frameworks can use. For Claude Code, run this in
-the project you want criticized, with the path to your copy of this repository:
+`critica-mcp` offers Critica over the [Model Context Protocol](https://modelcontextprotocol.io). For
+Claude Code, run this in the project to criticize:
 
     claude mcp add --env ANTHROPIC_API_KEY=$ANTHROPIC_API_KEY --transport stdio critica \
         -- uv run --project /path/to/agents-basket critica-mcp
 
-This saves your key in Claude Code's settings on your computer. Then ask Claude Code something like
-"use critica on this project, only the tests".
+This saves your key in Claude Code's settings on your computer. Then ask, for example, "use critica
+on this project, only the tests".
 
-Other clients take the same command, usually as JSON. Name the folder it may read with `--root`:
+Other clients take the same command, usually as JSON:
 
     {
       "mcpServers": {
@@ -122,90 +110,59 @@ Other clients take the same command, usually as JSON. Name the folder it may rea
       }
     }
 
-The agent gets three tools. `start_critique` takes the same options and filters as the command,
-`get_critique` waits up to 40 seconds at a time for the result, and `stop_critique` ends a run. You
-decide what the agent cannot change:
+The agent can start a critique, get the result and stop a run. You set these limits, and it cannot
+change them:
 
 | Option | Use |
 | --- | --- |
 | `--root` | The only local folder it may read. The default is the open project |
-| `--model` | The default is `claude-haiku-5-5` |
-| `--budget` | Stop each critique near this many US dollars. The default is 1 |
-| `--judge-model` | Another model to test the findings |
-| `--no-record` | Do not keep `CRITICA.md` in the project |
-| `--total-budget` | Refuse new critiques after spending this much. The default is 3, until a restart |
+| `--budget` | Dollars for each critique. The default is 1 |
+| `--total-budget` | Dollars for all critiques until a restart. The default is 3 |
+| `--model`, `--judge-model`, `--no-record` | As above |
 
 ### How it works
 
-1. **Map.** Copies the readable files to a temporary folder and lists them. No model is used.
-2. **Understand.** Writes down the objective and the design. It also lists what the project lets
-   people do: what is promised, and every form in which it can be used.
-3. **Criticize.** Two kinds of critic work in parallel. Four specialists look at the whole project,
-   each on two of the eight categories. Close readers are given the source code itself, and go
-   through it in up to four ways, for as long as the budget lasts:
-   - line by line, about 500 lines at a time, with the case most likely to break each function;
-   - use by use, checking each promise in every form and together with the others;
-   - following outside input and open resources across functions;
-   - once more, looking for what the others took for granted.
+1. **Map.** Code copies the readable files to a temporary folder.
+2. **Understand.** The model writes down the goal, the design, and what the project promises users.
+3. **Criticize.** Four specialists look at the whole project. Close readers go through the source
+   code line by line, then promise by promise, then again for what was missed.
+4. **Check.** Code looks up every quote. A finding with no real quote is dropped.
+5. **Challenge.** A skeptic tries to disprove each finding. It can lower its urgency, never raise it.
+6. **Combine and rank.** Repeats are joined, and the rest is sorted by urgency.
 
-   Money that other critics leave over goes to more reading. If there is a record, another task
-   checks the earlier findings again. A specialist that runs out of money gets a short second try.
-   The report names any source file that was not fully read and any use that was not checked.
-4. **Challenge.** A skeptic goes back to the source and tries to disprove each finding. It can lower
-   its urgency or confidence, but never raise them.
-5. **Combine.** Joins findings that one change would resolve, compares all of them to decide what to
-   fix first, and gives a verdict.
-6. **Rank.** Sorts by level, from "fix now" to "optional", and by that comparison within a level.
-
-Before step 4, code checks that every quote really is in the project and corrects its line number.
-A finding whose quotes are all missing is dropped. The report names anything that could not be
-examined. `critique.json` lists the findings that were rejected or left out, with reasons, and
-each case that the close readers followed.
+The report names anything that was not examined. `critique.json` also lists the rejected findings,
+with reasons, and the cases that were checked.
 
 ### Safety
 
-- The model can read, but it cannot change files or run commands. Only `CRITICA.md` and `.critica`
-  are written in the project, by ordinary code.
-- It reads a copy that leaves out files ignored by git, links, and files whose names suggest
-  secrets, such as `.env`. The names of the withheld files are shown to it, but not the content.
-- It ignores agent settings inside the project, such as `.claude`.
 - The files it reads are sent to Anthropic's API.
-
-Keys with a well-known shape, such as those of AWS, GitHub or Stripe, are also removed from the
-content of the copy. Other secrets written directly in source code are not recognized, and would be
-sent.
-
-### What to expect
-
-Critica misses bugs and is sometimes wrong, so use it alongside tests and a human review, not
-instead. With the default model, a project of about 4,000 lines stays within the default limit of
-about $1. Larger models cost much more, so set `--budget`.
-
-To check a change to Critica, run it on the small sample project, which has seven planted flaws:
-
-    uv run critica evals/critica/sample_project --no-record
-    uv run python evals/critica/score.py critica-report/critique.json
-
-## Add an agent
-
-An agent has a `name`, a `description` and a `run` method that takes a typed request and a
-`RunContext`, and returns a typed result. Put it in its own package under
-`src/agents_basket/agents`.
-
-A parent agent runs a child by calling the same method with part of its own budget:
-
-    critique = await Critica().run(CritiqueRequest(target="."), context.child(limit_usd=2))
-
-Agents never import an agent framework. They pass a `ModelTask` to the context, and
-`core/claude_runtime.py` carries it out with the Claude Agent SDK. Moving to another framework, such
-as LangChain Deep Agents, means writing one more class with the same `run` method.
+- Files ignored by git, links, and files named like secrets, such as `.env`, are not read. The model
+  sees the names of the files left out.
+- Keys with a well-known shape, such as those of AWS or GitHub, are removed first. Other secrets
+  written in the code are **not** recognized, and would be sent.
+- The model cannot change files or run commands, and settings inside the project are ignored.
 
 ## Develop
 
     uv run pytest
     uv run ruff check . && uv run ruff format --check .
 
-The tests need no API key. Changes reach `main` through a pull request, once these checks pass.
+The tests need no API key. To check a change with a real model, use the sample project, which has
+seven planted flaws:
+
+    uv run critica evals/critica/sample_project --no-record
+    uv run python evals/critica/score.py critica-report/critique.json
+
+Changes reach `main` through a pull request.
+
+To add an agent, make a package in `src/agents_basket/agents` with a class that has a `name`, a
+`description` and a `run` method. `run` takes a typed request and a `RunContext`, and returns a
+typed result. An agent can call another with part of its own budget:
+
+    critique = await Critica().run(CritiqueRequest(target="."), context.child(limit_usd=2))
+
+Only `core/claude_runtime.py` uses the Claude Agent SDK, so another framework means replacing that
+file.
 
 ## License
 

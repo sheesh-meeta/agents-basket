@@ -1,6 +1,6 @@
 [project]
 name = "critica"
-version = "0.1.0"
+version = "0.2.0"
 description = "A strict critic for software projects and designs that tells you what to fix first"
 readme = "README.md"
 requires-python = ">=3.11"

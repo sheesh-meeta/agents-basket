@@ -266,7 +266,18 @@ class SameProblem(_Model):
     findings: list[int] = Field(description="The numbers of two or more findings.")
 
 
+class Pair(_Model):
+    """Two findings that quote the same lines."""
+
+    findings: list[int] = Field(description="The two numbers.")
+    change: str = Field(description="The change each one needs, in at most 20 words.")
+    same_problem: bool = Field(description="True if one change resolves both.")
+
+
 class Overlaps(_Model):
+    pairs: list[Pair] = Field(
+        default_factory=list, description="Your decision on each pair that quotes the same lines."
+    )
     groups: list[SameProblem] = Field(description="Empty if every finding is a separate problem.")
     order: list[int] = Field(description="The numbers of all findings, the first to fix first.")
     case_against: str = Field(

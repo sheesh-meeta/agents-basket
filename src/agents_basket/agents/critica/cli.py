@@ -17,7 +17,14 @@ from .models import Category, CritiqueRequest, Level, Stage, Strictness
 from .page import to_html
 from .record import accept, restart
 from .report import count_findings, progress, to_markdown, to_table
-from .source import RECORD_FILE, REPORT_FOLDER, SourceError, open_source
+from .source import (
+    RECORD_FILE,
+    REPORT_FOLDER,
+    NothingChanged,
+    SourceError,
+    open_source,
+    project_of,
+)
 
 # The cheapest model. On the sample project it caught as much as a dearer one.
 DEFAULT_MODEL = "claude-haiku-5-5"
@@ -69,7 +76,8 @@ def _parser() -> argparse.ArgumentParser:
         prog="critica",
         description="Criticize a software project or design, and rank what to improve first.",
     )
-    parser.add_argument("target", help="a project folder, a design document or a GitHub link")
+    parser.add_argument("target", help="a project folder, one of its code files, a "
+                        "design document or a GitHub link")  # fmt: skip
     parser.add_argument("--objective", help="what the project is meant to achieve")
     parser.add_argument("--constraints", help="for example team size, deadline or expected load")
     parser.add_argument("--stage", type=Stage, choices=list(Stage), metavar="STAGE",
@@ -156,6 +164,8 @@ def main(arguments: list[str] | None = None) -> int:
         return _restart(arguments[1:])
     options = _parser().parse_args(arguments)
     budget = Budget(options.budget)
+    if not options.paths and (found := project_of(Path(options.target).expanduser())):
+        options.target, options.paths = str(found[0]), [found[1]]
     try:
         request = CritiqueRequest(
             target=options.target,
@@ -188,6 +198,9 @@ def main(arguments: list[str] | None = None) -> int:
         reasons = "; ".join(item["msg"].removeprefix("Value error, ") for item in error.errors())
         print(f"critica: {reasons}", file=sys.stderr)
         return 1
+    except NothingChanged as error:
+        print(f"{error} There is nothing to criticize.")
+        return 0
     except (SourceError, TaskFailed, OSError) as error:
         spent = f"\nAbout ${budget.spent_usd:.2f} was spent." if budget.spent_usd else ""
         print(f"critica: {error}{spent}", file=sys.stderr)

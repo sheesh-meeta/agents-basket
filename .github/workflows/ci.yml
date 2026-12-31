@@ -20,3 +20,6 @@ jobs:
       - run: uv run ruff check .
       - run: uv run ruff format --check .
       - run: uv run pytest
+      - uses: ./ # Without a key, the action must load and then skip.
+        with:
+          anthropic-api-key: ""

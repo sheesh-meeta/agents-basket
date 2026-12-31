@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from importlib.metadata import version
+from itertools import combinations
 from pathlib import Path
 
 from ...core import ModelTask, RunContext, TaskFailed
@@ -444,7 +445,7 @@ class _Critique:
                 ModelTask(
                     name="combine",
                     instructions=prompts.combine_instructions(),
-                    prompt=prompts.to_combine(objective, findings),
+                    prompt=prompts.to_combine(objective, findings, quoting_the_same(findings)),
                     output_type=Overlaps,
                     workspace=self.source.folder,
                 ),
@@ -516,7 +517,9 @@ def join(findings: list[Finding], overlaps: Overlaps) -> list[Finding]:
     A finding already on record is the one kept, so its number stays."""
     joined: list[Finding] = []
     used: set[int] = set()
-    for group in overlaps.groups:
+    same = [pair for pair in overlaps.pairs if pair.same_problem]
+    # A finding joins once, so that a chain of pairs cannot pull different problems together.
+    for group in [*overlaps.groups, *same]:
         numbers = {n for n in group.findings if 1 <= n <= len(findings)} - used
         if len(numbers) < 2:
             continue
@@ -542,6 +545,16 @@ def join(findings: list[Finding], overlaps: Overlaps) -> list[Finding]:
         joined.append(lead)
     alone = [finding for n, finding in enumerate(findings, start=1) if n not in used]
     return joined + alone
+
+
+def quoting_the_same(findings: list[Finding]) -> list[tuple[int, int]]:
+    """Pairs of findings that share quoted lines, by number. Those often repeat each other."""
+    return [
+        (one, other)
+        for (one, first), (other, second) in combinations(enumerate(findings, start=1), 2)
+        if not (first.number and second.number)
+        and any(_same_lines(a, b) for a in first.evidence for b in second.evidence)
+    ]
 
 
 def _same_lines(one: Evidence, other: Evidence) -> bool:

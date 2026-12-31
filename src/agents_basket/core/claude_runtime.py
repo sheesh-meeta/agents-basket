@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import textwrap
 
 from claude_agent_sdk import ClaudeAgentOptions, ClaudeSDKError, ResultMessage, query
 from claude_agent_sdk.types import EffortLevel
@@ -78,7 +79,7 @@ class ClaudeRuntime:
         cost = result.total_cost_usd or 0.0
         if result.is_error or result.structured_output is None:
             limited = result.subtype == "error_max_budget_usd"
-            garbled = result.subtype == "error_max_structured_output_retries"
+            garbled = result.subtype == "error_max_structured_output_retries" or _is_prose(result)
             raise TaskFailed(_reason(result), cost, out_of_budget=limited, wrong_format=garbled)
         try:
             return Reply(task.output_type.model_validate(result.structured_output), cost)
@@ -86,6 +87,11 @@ class ClaudeRuntime:
             raise TaskFailed(
                 f"the answer did not match the expected format: {error}", cost, wrong_format=True
             ) from error
+
+
+def _is_prose(result: ResultMessage) -> bool:
+    """It finished, but gave up on the format and answered in plain text."""
+    return not result.is_error and result.subtype == "success" and result.stop_reason != "refusal"
 
 
 def _reason(result: ResultMessage) -> str:
@@ -98,7 +104,9 @@ def _reason(result: ResultMessage) -> str:
         return known[result.subtype]
     if result.stop_reason == "refusal":
         return "the model declined the request"
+    if _is_prose(result):
+        return known["error_max_structured_output_retries"]
     detail = "; ".join(result.errors or []) or result.result or result.subtype
     if "Not logged in" in detail:
         return "there is no key for Claude. Set ANTHROPIC_API_KEY and try again"
-    return f"the model run failed: {detail}"
+    return f"the model run failed: {textwrap.shorten(detail, 300)}"

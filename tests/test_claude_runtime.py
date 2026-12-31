@@ -11,6 +11,7 @@ from dataclasses import replace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
+from claude_agent_sdk import ResultMessage
 from pydantic import BaseModel
 
 from agents_basket.core import ModelTask, TaskFailed
@@ -163,3 +164,37 @@ def test_a_model_that_never_answers_is_given_up(tmp_path, monkeypatch):
     with pytest.raises(TaskFailed, match="took longer") as failure:
         asyncio.run(ClaudeRuntime("claude-haiku-5-5", max_seconds=0.05).run(task, 0.5))
     assert failure.value.cost_usd == 0.5
+
+
+@pytest.mark.parametrize(
+    ("changes", "wrong_format", "message"),
+    [
+        ({"result": "I could not use the tool. " * 50}, True, "expected format"),
+        ({"result": "No.", "stop_reason": "refusal"}, False, "declined"),
+        ({"result": "Overloaded " * 90, "is_error": True}, False, r"Overloaded .*\[\.\.\.\]$"),
+    ],
+)
+def test_only_an_answer_in_plain_text_is_worth_another_try(
+    tmp_path, monkeypatch, changes, wrong_format, message
+):
+    fields = {
+        "subtype": "success",
+        "duration_ms": 1,
+        "duration_api_ms": 1,
+        "is_error": False,
+        "num_turns": 5,
+        "session_id": "s",
+        "stop_reason": "end_turn",
+        "total_cost_usd": 0.01,
+    }
+
+    async def answer(**_):
+        yield ResultMessage(**{**fields, **changes})
+
+    monkeypatch.setattr("agents_basket.core.claude_runtime.query", answer)
+    task = ModelTask("test", "Answer.", "Go.", Answer, tmp_path)
+    with pytest.raises(TaskFailed, match=message) as failure:
+        asyncio.run(ClaudeRuntime("claude-haiku-5-5").run(task, 1.0))
+    assert failure.value.wrong_format is wrong_format
+    assert failure.value.cost_usd == 0.01
+    assert len(str(failure.value)) < 400

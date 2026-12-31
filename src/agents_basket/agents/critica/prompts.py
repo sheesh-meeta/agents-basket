@@ -15,6 +15,7 @@ from .models import (
     Stage,
     Strictness,
     Understanding,
+    Use,
 )
 from .source import ProjectMap
 
@@ -256,18 +257,71 @@ something further.\
 """
 
 
+LIST_USES = """\
+Your job is to list what this project lets people do, so that others can check each thing against \
+the code. Do not list problems.
+
+Read all of the documentation for users, the public types and the entry points. Look at the tests \
+for uses that nobody wrote down. For a library, a use is a function, an option or a hook. For an \
+application, it is something a user, an operator or another system can do.
+
+For each use, say what is promised, and list every form that is accepted. Be complete about the \
+forms, because mistakes hide in the ones that are used less. Include the forms that a documented \
+type allows but no example shows. Name the files that carry it out, after looking at them. If the \
+project map names the only files that findings are wanted about, list the uses that those files \
+carry out.\
+"""
+
+
+BY_USE = """\
+You are given some things that the project lets people do, and the source code that carries them \
+out. Your job is to find where the project does not do what it promises.
+
+Take the uses one at a time, as someone who relies on them would. Follow each through the code, \
+from the call to the result:
+- in every form that is listed, not only the common one. Look for a form that has no branch of \
+its own, or that ends up in a branch meant for another;
+- when it is set twice in different places, replaced, emptied, removed, or set again after that;
+- together with each of the other uses that touches the same data. Look for one that undoes, \
+ignores or loses what the other did;
+- with what the person gets back or is handed on the way, such as a result, a copy, an error or \
+the arguments of a callback. Is it complete, current and of the kind that was promised, and what \
+happens if they change it or return something unusual?
+
+Put each combination that you followed in `traced`, and prefer the unusual ones. The list may be \
+incomplete or wrong, so check a promise in the documentation before you hold the project to it. \
+Whenever a case does not hold, raise a finding for it, also when it is rare, and let the level say \
+how much it matters. Open other files to follow something further.\
+"""
+
+
+ONCE_MORE = """\
+Others have already gone through this code, and what they found is listed as already on record. \
+They missed things. Do not go over the same cases. For each function, think of what they are \
+likely to have taken for granted, and check that.\
+"""
+
+
+def list_uses_instructions() -> str:
+    return f"{STANCE}\n\n{LIST_USES}"
+
+
 def close_instructions(
+    how: str,
     categories: list[Category],
     strictness: Strictness,
     min_level: Level | None = None,
-    again: bool = False,
 ) -> str:
-    how = AGAIN if again else CLOSELY
     return f"{criticize_instructions(categories, strictness, min_level)}\n\n{how}"
 
 
 def with_code(brief: str, code: str) -> str:
     return f"{brief}\n\nThe source code to go through, with line numbers:\n\n{code}"
+
+
+def with_uses(brief: str, uses: Sequence[Use], code: str) -> str:
+    listed = json.dumps([use.model_dump() for use in uses], indent=2, ensure_ascii=False)
+    return with_code(f"{brief}\n\nThe uses to follow:\n{listed}", code)
 
 
 def challenge_instructions() -> str:

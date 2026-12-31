@@ -138,14 +138,19 @@ decide what the agent cannot change:
 ### How it works
 
 1. **Map.** Copies the readable files to a temporary folder and lists them. No model is used.
-2. **Understand.** Writes down the objective, the design and the assumptions.
+2. **Understand.** Writes down the objective and the design. It also lists what the project lets
+   people do: what is promised, and every form in which it can be used.
 3. **Criticize.** Two kinds of critic work in parallel. Four specialists look at the whole project,
-   each on two of the eight categories. Close readers are given the source code itself, about 500
-   lines at a time, and follow every function through the case most likely to break it. If there is
-   money left, they read it again, this time following outside input and open resources. Money that
-   the other critics leave over goes to code that was not read yet. If there is a record, another
-   task checks the earlier findings again. A specialist that runs out of money gets a short second
-   try, and the report names any source file that was not fully read.
+   each on two of the eight categories. Close readers are given the source code itself, and go
+   through it in up to four ways, for as long as the budget lasts:
+   - line by line, about 500 lines at a time, with the case most likely to break each function;
+   - use by use, checking each promise in every form and together with the others;
+   - following outside input and open resources across functions;
+   - once more, looking for what the others took for granted.
+
+   Money that other critics leave over goes to more reading. If there is a record, another task
+   checks the earlier findings again. A specialist that runs out of money gets a short second try.
+   The report names any source file that was not fully read and any use that was not checked.
 4. **Challenge.** A skeptic goes back to the source and tries to disprove each finding. It can lower
    its urgency or confidence, but never raise them.
 5. **Combine.** Joins findings that one change would resolve, compares all of them to decide what to
@@ -154,7 +159,8 @@ decide what the agent cannot change:
 
 Before step 4, code checks that every quote really is in the project and corrects its line number.
 A finding whose quotes are all missing is dropped. The report names anything that could not be
-examined, and `critique.json` lists the findings that were rejected or left out, with reasons.
+examined. `critique.json` lists the findings that were rejected or left out, with reasons, and
+each case that the close readers followed.
 
 ### Safety
 
@@ -172,8 +178,8 @@ sent.
 ### What to expect
 
 Critica misses bugs and is sometimes wrong, so use it alongside tests and a human review, not
-instead. With the default model, a project of about 4,000 lines costs roughly $0.30 to $0.40. Larger
-models cost much more, so set `--budget`.
+instead. With the default model, a project of about 4,000 lines stays within the default limit of
+about $1. Larger models cost much more, so set `--budget`.
 
 To check a change to Critica, run it on the small sample project, which has seven planted flaws:
 

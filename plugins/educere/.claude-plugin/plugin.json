@@ -1,0 +1,9 @@
+{
+  "name": "educere",
+  "version": "0.1.0",
+  "description": "Learn from your coding agent: up to three key terms explained at the end of a reply",
+  "author": { "name": "sheesh-meeta" },
+  "repository": "https://github.com/sheesh-meeta/agents-basket",
+  "license": "MIT",
+  "keywords": ["learning", "glossary", "teaching"]
+}

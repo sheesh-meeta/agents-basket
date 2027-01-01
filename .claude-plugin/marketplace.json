@@ -1,0 +1,12 @@
+{
+  "name": "agents-basket",
+  "owner": { "name": "sheesh-meeta" },
+  "metadata": { "description": "Agents and plugins that each solve a different problem" },
+  "plugins": [
+    {
+      "name": "educere",
+      "source": "./plugins/educere",
+      "description": "Learn from your coding agent: up to three key terms explained at the end of a reply"
+    }
+  ]
+}

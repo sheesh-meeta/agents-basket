@@ -1,6 +1,10 @@
 # Agents basket
 
-A collection of agents, each solving a different problem. The first is **Critica**.
+A collection of agents, each solving a different problem:
+
+- **Critica**, described below, criticizes a software project and tells you what to fix first.
+- **[Educere](https://github.com/sheesh-meeta/agents-basket/tree/main/plugins/educere)** is a Claude
+  Code plugin that explains up to three key terms at the end of a reply, so you learn as you build.
 
 ## Critica
 
@@ -195,6 +199,9 @@ seven planted flaws:
 
 Changes reach `main` through a pull request. To release, raise `version` in `pyproject.toml`, run
 `uv lock`, merge, then publish a GitHub release with a tag such as `v0.1.0`.
+
+Educere shares no code with Critica. To release it, raise `version` in
+`plugins/educere/.claude-plugin/plugin.json` and merge.
 
 To add an agent, make a package in `src/agents_basket/agents` with a class that has a `name`, a
 `description` and a `run` method. `run` takes a typed request and a `RunContext`, and returns a

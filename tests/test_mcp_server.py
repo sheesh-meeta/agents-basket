@@ -77,7 +77,7 @@ def test_waiting_is_short_and_a_critique_can_be_stopped():
     async def conversation(call):
         await call("start_critique")
         waiting = await call("get_critique", critique_id="1")
-        while waiting["message"] == "Starting.":
+        while waiting["message"] in ("Starting.", "Mapped 7 files."):
             waiting = await call("get_critique", critique_id="1")
         second = await call("start_critique")
         stopped = await call("stop_critique", critique_id="1")
